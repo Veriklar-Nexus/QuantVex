@@ -10,7 +10,7 @@ Most AI experiences are built for general-purpose conversations or specific doma
 
 ## Our Vision
 
-**QuantVex is a custom AI agent with multiple minds — designed around people, their needs, and the way they work.**
+**QuantVex is a custom AI agent with multiple minds - designed around people, their needs, and the way they work.**
 
 We are exploring a different approach to AI: bringing specialized capabilities together under one coordinated experience, so the system can adapt to the task instead of forcing every task into the same way of working.
 
@@ -26,6 +26,18 @@ We welcome curious minds, builders, researchers, and innovators who want to expl
 QuantVex is being developed as an independent agent platform that sits between a user and external AI model providers. Its intended role is to understand requests, plan work, coordinate specialist agents and tools when needed, and return useful, evidence-based results.
 
 The product is being built progressively: first a small, complete working agent; then domain-specialist execution, controlled model and tool allocation, optional capabilities, and broader integrations. The long-term vision is modular and multi-domain, but the current codebase is still at its foundation stage.
+
+## Setup
+
+Run the project-local setup launcher from the QuantVex project directory:
+
+- Windows Command Prompt: `setup`
+- Windows PowerShell: `.\setup.ps1`
+- Linux/macOS shell: `./setup`
+
+The launchers call the permanent QuantVex setup CLI and do not require a global PATH entry, administrator access, or changes to a shell profile. PowerShell may already define a `setup` command (for example, Pester); in that case use `.\setup.ps1` to select the project launcher explicitly.
+
+The current source package includes the Windows CPython runtime. Linux/macOS launchers and runtime-layout handling are implemented, but matching bundled runtimes and platform-specific dependencies must be included and tested before setup can complete on those systems.
 
 ## Licensing and public release
 

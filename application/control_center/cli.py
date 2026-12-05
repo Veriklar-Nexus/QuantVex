@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -26,6 +27,43 @@ def find_child(parent: Path, name: str) -> Path:
     return parent / name
 
 
+def platform_key() -> tuple[str, str]:
+    """Return normalized operating-system and architecture keys."""
+    system = platform.system().casefold()
+    operating_system = {
+        "windows": "windows",
+        "linux": "linux",
+        "darwin": "macos",
+    }.get(system, system)
+    machine = platform.machine().casefold()
+    architecture = {
+        "amd64": "x86_64",
+        "x64": "x86_64",
+        "x86_64": "x86_64",
+        "aarch64": "arm64",
+        "arm64": "arm64",
+        "armv8": "arm64",
+    }.get(machine, machine)
+    return operating_system, architecture
+
+
+def python_executable_name(operating_system: str | None = None) -> str:
+    operating_system = operating_system or platform_key()[0]
+    return "python.exe" if operating_system == "windows" else "python3"
+
+
+def venv_python_path(environment: Path) -> Path:
+    """Return the Python executable path for a platform-managed venv."""
+    scripts = "Scripts" if platform_key()[0] == "windows" else "bin"
+    executable = "python.exe" if scripts == "Scripts" else "python"
+    return environment / scripts / executable
+
+
+def tool_executable_path(scripts: Path, name: str) -> Path:
+    suffix = ".exe" if platform_key()[0] == "windows" else ""
+    return scripts / f"{name}{suffix}"
+
+
 def resolve_layout() -> dict[str, Path]:
     """Resolve the root and supported development/installed directory layouts."""
     root = Path(__file__).resolve().parents[2]
@@ -37,7 +75,8 @@ def resolve_layout() -> dict[str, Path]:
     control_center = find_child(application, "control_center")
     python_root = find_child(environment, "python")
     tools_root = find_child(environment, "tools")
-    uv_path = find_child(find_child(tools_root, "uv"), "uv.exe")
+    uv_name = "uv.exe" if platform_key()[0] == "windows" else "uv"
+    uv_path = find_child(find_child(tools_root, "uv"), uv_name)
 
     data_root = find_child(root, "data")
     if not data_root.is_dir():
@@ -61,13 +100,17 @@ def resolve_layout() -> dict[str, Path]:
 
 
 def discover_base_python(python_root: Path) -> Path | None:
-    """Find a versioned project-managed CPython runtime, excluding aliases."""
+    """Find a versioned project-managed CPython runtime for this platform."""
     if not python_root.is_dir():
         return None
+    operating_system, architecture = platform_key()
+    executable_name = python_executable_name(operating_system)
     candidates = sorted(
         (
-            item / "python.exe"
-            for item in python_root.glob("cpython-*-windows-*-none")
+            item / executable_name
+            for item in python_root.glob(
+                f"cpython-*-{operating_system}-{architecture}-none"
+            )
             if item.is_dir() and not item.is_symlink()
         ),
         reverse=True,
@@ -146,7 +189,7 @@ def inspect(layout: dict[str, Path]) -> dict[str, Any]:
     if base_python:
         result["base_python_version"] = python_details(base_python)["version"]
         app_valid, app_message = environment_is_valid(
-            layout["application_venv"] / "Scripts" / "python.exe", base_python
+            venv_python_path(layout["application_venv"]), base_python
         )
         result["application_environment"] = {
             "path": str(layout["application_venv"]),
@@ -155,16 +198,20 @@ def inspect(layout: dict[str, Path]) -> dict[str, Any]:
         }
         if layout["dev_root"].is_dir():
             dev_valid, dev_message = environment_is_valid(
-                layout["dev_venv"] / "Scripts" / "python.exe", base_python
+                venv_python_path(layout["dev_venv"]), base_python
             )
             result["development_environment"] = {
                 "path": str(layout["dev_venv"]),
                 "valid": dev_valid,
                 "message": dev_message,
             }
-            scripts = layout["dev_venv"] / "Scripts"
+            scripts = (
+                layout["dev_venv"] / "Scripts"
+                if platform_key()[0] == "windows"
+                else layout["dev_venv"] / "bin"
+            )
             result["development_tools"] = {
-                name: (scripts / f"{name}.exe").is_file()
+                name: tool_executable_path(scripts, name).is_file()
                 for name in ("ruff", "pytest", "pre-commit")
             }
     return result
@@ -194,7 +241,7 @@ def print_status(report: dict[str, Any]) -> None:
 
 
 def ensure_environment(uv_path: Path, base_python: Path, target: Path) -> None:
-    venv_python = target / "Scripts" / "python.exe"
+    venv_python = venv_python_path(target)
     valid, message = environment_is_valid(venv_python, base_python)
     if valid:
         print(f"Already ready: {target} ({message})")
@@ -309,7 +356,7 @@ def setup(layout: dict[str, Path]) -> int:
         ensure_environment(layout["uv"], base_python, layout["dev_venv"])
         dev_lock = layout["dev_root"] / "requirements-dev.lock"
         if dev_lock.is_file():
-            dev_python = layout["dev_venv"] / "Scripts" / "python.exe"
+            dev_python = venv_python_path(layout["dev_venv"])
             cache_dir = layout["dev_root"] / "tmp" / "uv-cache"
             cache_dir.mkdir(parents=True, exist_ok=True)
             command_env = os.environ.copy()
@@ -331,7 +378,11 @@ def setup(layout: dict[str, Path]) -> int:
             print("Development tools synchronized from requirements-dev.lock.")
 
             git_metadata = layout["root"] / ".git"
-            pre_commit = layout["dev_venv"] / "Scripts" / "pre-commit.exe"
+            pre_commit = tool_executable_path(
+                layout["dev_venv"]
+                / ("Scripts" if platform_key()[0] == "windows" else "bin"),
+                "pre-commit",
+            )
             hook_config = layout["dev_root"] / ".pre-commit-config.yaml"
             if git_metadata.exists() and pre_commit.is_file() and hook_config.is_file():
                 hook_cache = layout["dev_root"] / "tmp" / "pre-commit-cache"

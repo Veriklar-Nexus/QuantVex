@@ -1,6 +1,8 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CONTROL_CENTER = PROJECT_ROOT / "application" / "control_center"
@@ -43,6 +45,38 @@ class QuantVexCliTests(unittest.TestCase):
         dev_lock = layout["dev_root"] / "requirements-dev.lock"
         self.assertTrue(dev_lock.is_file())
         self.assertFalse((layout["environment"] / "requirements-dev.lock").exists())
+
+    def test_linux_runtime_discovery_uses_linux_python_layout(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            python_root = Path(temporary)
+            runtime = python_root / "cpython-3.14.10-linux-x86_64-none"
+            runtime.mkdir()
+            executable = runtime / "python3"
+            executable.touch()
+            with patch("cli.platform_key", return_value=("linux", "x86_64")):
+                self.assertEqual(cli.discover_base_python(python_root), executable)
+
+    def test_macos_runtime_discovery_uses_macos_python_layout(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            python_root = Path(temporary)
+            runtime = python_root / "cpython-3.14.10-macos-arm64-none"
+            runtime.mkdir()
+            executable = runtime / "python3"
+            executable.touch()
+            with patch("cli.platform_key", return_value=("macos", "arm64")):
+                self.assertEqual(cli.discover_base_python(python_root), executable)
+
+    def test_virtual_environment_python_path_is_platform_specific(self) -> None:
+        environment = Path("sample-venv")
+        with patch("cli.platform_key", return_value=("linux", "x86_64")):
+            self.assertEqual(
+                cli.venv_python_path(environment), environment / "bin" / "python"
+            )
+        with patch("cli.platform_key", return_value=("windows", "x86_64")):
+            self.assertEqual(
+                cli.venv_python_path(environment),
+                environment / "Scripts" / "python.exe",
+            )
 
 
 if __name__ == "__main__":
