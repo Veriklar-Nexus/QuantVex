@@ -1,9 +1,26 @@
 # QuantVex
 
-**An independent, local-first AI agent platform — built to grow from one complete agent into a modular, multi-domain system.**
+**One vision. Multiple minds. Unlimited possibilities.**
 
-> **Development status:** Early foundation. QuantVex is not yet a complete agent application, stable release, or production-ready product. This repository describes and contains the implementation that currently exists; planned capabilities are labelled as planned rather than presented as finished features.
+## AI Is Powerful. But Is It Working for You?
 
+AI is becoming more capable every day. But access to powerful AI is only part of the opportunity. The bigger question is whether AI can understand what matters to you, adapt to your requirements, and work in the way your goals demand.
+
+Most AI experiences are built for general-purpose conversations or specific domains. We believe the next step is more personal: AI that understands context, works with your requirements, and brings the right specialized intelligence together to help you get things done.
+
+## Our Vision
+
+**QuantVex is a custom AI agent with multiple minds — designed around people, their needs, and the way they work.**
+
+We are exploring a different approach to AI: bringing specialized capabilities together under one coordinated experience, so the system can adapt to the task instead of forcing every task into the same way of working.
+
+We are building this vision step by step. We distinguish what exists today from what we are still working towards; the ideas described here are a direction, not a claim that every capability is already available.
+
+## Be Part of the Journey
+
+We welcome curious minds, builders, researchers, and innovators who want to explore what AI can become. If you share this vision, we would love to connect and build something meaningful together.
+
+---
 ## What is QuantVex?
 
 QuantVex is being developed as an independent agent platform that sits between a user and external AI model providers. Its intended role is to understand requests, plan work, coordinate specialist agents and tools when needed, and return useful, evidence-based results.
