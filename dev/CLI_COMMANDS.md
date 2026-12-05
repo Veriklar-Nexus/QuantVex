@@ -1,4 +1,4 @@
-﻿# QuantVex CLI â€” Development Reference
+# QuantVex CLI â€” Development Reference
 
 **Purpose:** Keep a verified record of the command-line interface implemented and tested during development. Use this reference when preparing the end-user documentation for a release.
 
@@ -51,11 +51,11 @@ The permanent CLI remains after first-run setup launchers are removed.
 | `quantvex status` | Inspect readiness | Shows whether the application environment, development environment (when present), and development tools are ready. |
 | `quantvex verify` | Verify installation | Checks required runtime, uv, application environment, and development environment/tools when the development tree is present. Returns a success or not-ready exit status. |
 | `quantvex test` | Run development tests | Runs pytest using the isolated development environment against `dev/tests`; displays a concise test summary. |
-| `quantvex start` | Start QV console | Opens an interactive console connected to `quantvex_mind.qv.receive_prompt`. Enter a prompt at `You:`; use `/exit` or `/quit` to close. |
+| `quantvex start` | Start QuantVex console | Opens an interactive console connected to `quantvex_mind.quantvex.receive_prompt`. Enter a prompt at `You:`; use `/exit` or `/quit` to close. |
 
 ### Current QV response limitation
 
-The console and prompt-receiver connection are implemented and tested, but the current QV receiver is still a placeholder: it responds with `hi`. Model/provider connectivity, intelligent intent understanding, specialist delegation, and full agent reasoning are not yet implemented. Do not describe `quantvex start` as a fully intelligent AI assistant in release documentation until those capabilities exist and are verified.
+The console and prompt-receiver connection are implemented and tested, but the current QuantVex receiver forwards the original prompt to the Intent Advisor, which responds with `I will guide you`. Model/provider connectivity, intelligent intent understanding, specialist delegation, and full agent reasoning are not yet implemented. Do not describe `quantvex start` as a fully intelligent AI assistant in release documentation until those capabilities exist and are verified.
 
 ## 4. Verification record
 

@@ -66,11 +66,10 @@ dev/tools/
 # ============================================================
 
 data/registration/
-Data/registration/
-Data/Settings/
-Data/Secrets/
-Data/Profiles/
-Data/Outputs/
+data/settings/
+data/secrets/
+data/profiles/
+data/outputs/
 
 
 # ============================================================
@@ -85,4 +84,3 @@ Data/Outputs/
 /data/profiles/
 /data/secrets/
 /data/settings/
-

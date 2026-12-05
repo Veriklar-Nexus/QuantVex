@@ -1,3 +1,4 @@
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -48,6 +49,25 @@ class QuantVexCliTests(unittest.TestCase):
         self.assertTrue(dev_lock.is_file())
         self.assertFalse((layout["environment"] / "requirements-dev.lock").exists())
 
+    def test_data_directory_uses_canonical_lowercase_name(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "data").mkdir()
+            cli_path = root / "application" / "control_center" / "cli.py"
+            with patch("cli.__file__", str(cli_path)):
+                layout = cli.resolve_layout()
+            self.assertEqual(layout["registration"], root / "data" / "registration")
+
+    def test_ruff_cache_directory_is_relative_to_development_root(self) -> None:
+        import tomllib
+
+        config_path = PROJECT_ROOT / "dev" / "pyproject.toml"
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        cache_dir = Path(config["tool"]["ruff"]["cache-dir"])
+
+        self.assertEqual(cache_dir, Path("tmp") / ".ruff-cache")
+        self.assertFalse((PROJECT_ROOT / "dev" / "dev").exists())
+
     def test_linux_runtime_discovery_uses_linux_python_layout(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             python_root = Path(temporary)
@@ -80,6 +100,27 @@ class QuantVexCliTests(unittest.TestCase):
                 environment / "Scripts" / "python.exe",
             )
 
+    def test_test_command_reports_only_failed_test_names(self) -> None:
+        layout = cli.resolve_layout()
+        output = StringIO()
+        result = subprocess.CompletedProcess(
+            args=[],
+            returncode=1,
+            stdout=(
+                "FAILED dev/tests/test_cli.py::test_example - AssertionError\n"
+                "1 failed, 17 passed in 0.20s\n"
+            ),
+            stderr="",
+        )
+        with patch("cli.run", return_value=result), redirect_stdout(output):
+            exit_code = cli.run_tests(layout)
+
+        message = output.getvalue()
+        self.assertEqual(exit_code, 1)
+        self.assertIn("17 passed, 1 failed", message)
+        self.assertIn("test_cli.py::test_example", message)
+        self.assertNotIn("test_quantvex.py::", message)
+
     def test_status_output_is_user_friendly_and_hides_system_paths(self) -> None:
         output = StringIO()
         report = {
@@ -99,8 +140,9 @@ class QuantVexCliTests(unittest.TestCase):
 
         message = output.getvalue()
         self.assertIn("QuantVex status", message)
-        self.assertIn("Application environment: Ready", message)
-        self.assertIn("Development environment: Needs setup", message)
+        self.assertIn("Application: Ready", message)
+        self.assertNotIn("Development environment", message)
+        self.assertNotIn("Development tools", message)
         self.assertNotIn(str(PROJECT_ROOT), message)
         self.assertNotIn("\\app", message)
 

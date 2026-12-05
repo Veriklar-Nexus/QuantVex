@@ -1,7 +1,7 @@
 [tool.ruff]
 line-length = 88
 target-version = "py314"
-cache-dir = "dev/tmp/.ruff-cache"
+cache-dir = "tmp/.ruff-cache"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
