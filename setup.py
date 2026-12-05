@@ -1,13 +1,14 @@
 """Temporary, cross-platform entry point for first-run QuantVex setup.
 
 The permanent setup implementation lives in application/control_center/cli.py.
-This file only detects the host, delegates setup, verifies the application
-environment, and removes itself after successful completion.
+This file locates the matching project-bundled Python runtime, delegates setup,
+verifies the application environment, and removes itself after success.
 """
 
 from __future__ import annotations
 
 import platform
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -47,14 +48,51 @@ def resolve_project_root() -> Path:
     required = (
         root / "README.md",
         root / "application" / "control_center" / "cli.py",
+        root / "application" / "environment" / "python",
     )
-    missing = [str(path.relative_to(root)) for path in required if not path.is_file()]
+    missing = [str(path.relative_to(root)) for path in required if not path.exists()]
     if missing:
         raise RuntimeError(
             "This setup shortcut is not beside a valid QuantVex project root. "
             f"Missing: {', '.join(missing)}"
         )
     return root
+
+
+def discover_bundled_python(
+    root: Path, operating_system: str, architecture: str
+) -> Path | None:
+    """Find the newest bundled Python matching the current OS and architecture."""
+    executable_names = {
+        "windows": ("python.exe",),
+        "linux": ("python3", "python"),
+        "macos": ("python3", "python"),
+    }
+    if operating_system not in executable_names:
+        return None
+
+    python_root = root / "application" / "environment" / "python"
+    if not python_root.is_dir():
+        return None
+
+    runtime_pattern = f"cpython-*-{operating_system}-{architecture}-none"
+    runtimes = [
+        item for item in python_root.glob(runtime_pattern)
+        if item.is_dir() and not item.is_symlink()
+    ]
+
+    def version_key(path: Path) -> tuple[int, ...]:
+        match = re.match(r"cpython-(\d+(?:\.\d+)+)-", path.name)
+        if not match:
+            return ()
+        return tuple(int(part) for part in match.group(1).split("."))
+
+    for runtime in sorted(runtimes, key=version_key, reverse=True):
+        for executable_name in executable_names[operating_system]:
+            executable = runtime / executable_name
+            if executable.is_file():
+                return executable
+    return None
 
 
 def verify_application_environment(root: Path, operating_system: str) -> bool:
@@ -85,6 +123,22 @@ def verify_application_environment(root: Path, operating_system: str) -> bool:
     return result.returncode == 0
 
 
+def build_setup_command(
+    root: Path, operating_system: str, architecture: str
+) -> list[str]:
+    """Build the permanent setup command using the bundled Python runtime."""
+    bundled_python = discover_bundled_python(root, operating_system, architecture)
+    if bundled_python is None:
+        raise RuntimeError(
+            "No bundled Python runtime matches this platform: "
+            f"{operating_system} ({architecture})."
+        )
+    installer = root / "application" / "control_center" / "cli.py"
+    if not installer.is_file():
+        raise RuntimeError(f"Permanent setup CLI was not found: {installer}")
+    return [str(bundled_python), str(installer), "setup"]
+
+
 def main() -> int:
     try:
         root = resolve_project_root()
@@ -96,21 +150,14 @@ def main() -> int:
     print(f"QuantVex project: {root}")
     print(f"Detected platform: {operating_system} ({architecture})")
 
-    # The current permanent CLI still contains Windows-specific runtime
-    # discovery and environment verification. Do not invoke it on other
-    # platforms until their setup backends are implemented.
-    if operating_system != "windows":
-        print(
-            "ERROR: The permanent setup backend is not yet cross-platform. "
-            "Linux and macOS setup are detected but are not enabled yet. "
-            "The temporary setup.py has been retained.",
-            file=sys.stderr,
-        )
+    try:
+        command = build_setup_command(root, operating_system, architecture)
+    except RuntimeError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        print("The temporary setup.py has been retained.", file=sys.stderr)
         return 3
 
-    installer = root / "application" / "control_center" / "cli.py"
-    command = [sys.executable, str(installer), "setup"]
-
+    print(f"Using bundled Python: {command[0]}")
     print("Starting the permanent QuantVex setup...")
     try:
         result = subprocess.run(command, cwd=root, check=False)
