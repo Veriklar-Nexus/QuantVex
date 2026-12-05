@@ -1,30 +1,65 @@
-﻿# QuantVex
+# QuantVex
 
-QuantVex is an independent, local-first agent platform under active development.
-This repository contains its current Windows environment foundation and the first
-Python intelligence components. It is an early development build, not a finished
-agent application or public release package.
+**An independent, local-first AI agent platform — built to grow from one complete agent into a modular, multi-domain system.**
 
-## Current capabilities
+> **Development status:** Early foundation. QuantVex is not yet a complete agent application, stable release, or production-ready product. This repository describes and contains the implementation that currently exists; planned capabilities are labelled as planned rather than presented as finished features.
 
-- Project-managed CPython 3.14.10 and uv runtime tools.
-- Control Center CLI for environment status, setup and verification.
+## What is QuantVex?
+
+QuantVex is being developed as an independent agent platform that sits between a user and external AI model providers. Its intended role is to understand requests, plan work, coordinate specialist agents and tools when needed, and return useful, evidence-based results.
+
+The product is being built progressively: first a small, complete working agent; then domain-specialist execution, controlled model and tool allocation, optional capabilities, and broader integrations. The long-term vision is modular and multi-domain, but the current codebase is still at its foundation stage.
+
+## Product principles
+
+- **Independent identity:** QuantVex is its own product, not a clone of another agent framework.
+- **Local-first foundation:** Begin with a self-contained local application; hosted capabilities are a later product stage.
+- **Progressive delivery:** Build and verify one useful capability at a time instead of implementing speculative architecture all at once.
+- **Provider-mediated inference:** The intended product uses external model-provider APIs; QuantVex is not intended to host its own model inference service.
+- **Modularity:** Users should ultimately be able to select the capabilities they need.
+- **Data protection:** Application updates and repairs must preserve user-owned settings, credentials, profiles, generated files, and outputs.
+- **Honest status:** Implemented, verified, planned, and future capabilities are kept distinct.
+
+## Current repository contents
+
+The current foundation includes:
+
+- A project-managed Windows Python runtime and `uv` tooling.
+- A Control Center CLI for environment setup, status, and verification.
 - Separate application and development Python environments.
-- QV prompt receiver (currently a deliberately minimal placeholder response).
-- Initial encrypted Knowledge Store implementation for domain and intent catalogue data.
+- The initial `quantvex_mind` package, including a Knowledge Store and a minimal QV prompt receiver.
+- Development tests and Ruff quality checks.
 
-The current QV receiver is not yet connected to Research MD. Domain/subdomain/intent
-identification, AI provider execution, model routing, tools, task orchestration and
-user-facing interfaces are not yet implemented as an end-to-end workflow.
+### What is not complete yet
 
-## Requirements
+The current QV prompt receiver is deliberately minimal and is not yet connected to Research MD. The repository does not yet provide a complete end-to-end agent workflow, semantic intent identification, model-provider execution, model routing, tool execution, delegated task orchestration, or a finished user interface. Release packaging, full relocation/recovery validation, and production-grade data-store hardening also remain future work.
 
-- Windows x64 for the currently bundled runtime and Control Center scripts.
-- No separately installed Python or uv is required for the initial Windows setup.
+## Architecture direction
 
-## Prepare the development environment
+The intended organizational model is:
 
-Run these commands from the repository root in PowerShell:
+```text
+User
+  │
+  ▼
+QV — Main Brain
+  │
+  ▼
+MD — Domain Specialist
+  │
+  ▼
+GM — Bounded specialist subagent
+
+SM — Centralized management of Expert and Tool Stores
+```
+
+This is the approved product direction, not a claim that the full hierarchy is implemented today. QV retains responsibility for the user's overall request. Domain specialists receive bounded work. The Store Manager is a centralized allocation and governance responsibility, not another task-delegation tier.
+
+## Current development environment
+
+The current bundled development foundation targets **Windows x64**.
+
+From PowerShell at the repository root:
 
 ```powershell
 .\application\control_center\quantvex.cmd status
@@ -32,12 +67,7 @@ Run these commands from the repository root in PowerShell:
 .\application\control_center\quantvex.cmd verify
 ```
 
-The Control Center discovers paths relative to the project root, creates the
-application environment, creates the development environment when `dev/` exists,
-synchronizes development tools from the lock file, and records local runtime
-registration under `data/registration/`.
-
-## Tests and checks
+Run the development checks after setup:
 
 ```powershell
 .\dev\.venv\Scripts\pytest.exe -c dev\pyproject.toml dev\tests
@@ -45,13 +75,32 @@ registration under `data/registration/`.
 .\dev\.venv\Scripts\ruff.exe format --check --config dev\pyproject.toml application\control_center quantvex_mind dev\tests
 ```
 
-The Knowledge Store's ordinary unit tests use a fake database driver and do not
-prove encryption. The SQLCipher integration test requires the application SQLCipher
-dependency to be installed in the application environment.
+The Control Center resolves paths relative to the project root and records local runtime registration under `data/registration/`. No separately installed Python or `uv` is required for the current bundled Windows setup.
 
-## Development status
+**Testing note:** The Knowledge Store's ordinary unit tests use a fake database driver and do not prove encryption. SQLCipher integration checks are separate and require the application SQLCipher dependency. A successful test run is not, by itself, a production security certification.
 
-This repository is a work in progress. Runtime bootstrap when Python or uv is absent,
-release packaging, relocation/recovery verification, production database hardening,
-and a complete working agent workflow remain future work. Do not treat this repository
-as a production-ready or stable release.
+## Project documentation
+
+- **README** — repository overview, verified current state, and development entry point.
+- **SECURITY.md** — security scope and vulnerability-reporting guidance.
+- **QuantVex Vision** and **QuantVex Development** — internal master documents maintained separately from this repository. They contain product strategy and detailed internal planning and are intentionally not published here.
+
+## Security and data boundaries
+
+Do not commit API keys, passwords, tokens, private user data, local databases, runtime registration, generated outputs, backups, or internal planning documents. Local-only data directories are excluded by `.gitignore`. Review `git status` and the staged file list before any upload.
+
+See [SECURITY.md](SECURITY.md) for the current security policy. Report a suspected vulnerability privately; do not publish exploit details in a public issue.
+
+## Roadmap direction
+
+The next implementation milestone is to connect QV to Research MD and establish the first local knowledge-catalogue lookup. Later milestones will progressively add a complete request workflow, provider-backed model access, bounded specialist execution, controlled tools, and a usable interface.
+
+This is directional context, not a dated delivery commitment. Work advances only when the current step is sufficiently specified, implemented, and verified.
+
+## Licensing and public release
+
+QuantVex is intended to have a usable open-source basic edition, but its license, contribution terms, and public/private source boundary have not yet been finalized. This development repository is not a public release package. No license is granted by this README; do not assume that the code is available for reuse or redistribution until an explicit license is added.
+
+## Project status
+
+QuantVex is actively being developed. Interfaces, architecture, and implementation details may change. Do not rely on this repository as a stable API or production deployment.
