@@ -169,7 +169,7 @@ def environment_is_valid(venv_python: Path, base_python: Path) -> tuple[bool, st
         cfg_text = cfg.read_text(encoding="utf-8", errors="replace").casefold()
         if "include-system-site-packages = false" not in cfg_text:
             return False, "system site-packages are not explicitly disabled"
-        return True, f"Python {details['version']} â€” isolated"
+        return True, f"Python {details['version']} — isolated"
     except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
         return False, f"could not inspect environment: {exc}"
 
