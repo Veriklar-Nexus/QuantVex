@@ -1,13 +1,15 @@
 #!/bin/sh
 set -eu
 
+export PYTHONDONTWRITEBYTECODE=1
+
 PROJECT_ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 CLI="$PROJECT_ROOT/application/control_center/cli.py"
 PYTHON_ROOT="$PROJECT_ROOT/application/environment/python"
 TOOLS_ROOT="$PROJECT_ROOT/application/environment/tools/uv"
 
 if [ ! -f "$PROJECT_ROOT/README.md" ] || [ ! -f "$CLI" ]; then
-    echo "ERROR: Run this setup launcher from a valid QuantVex project directory." >&2
+    echo "Sorry, this setup launcher could not find a complete QuantVex installation." >&2
     exit 2
 fi
 
@@ -15,7 +17,7 @@ case "$(uname -s)" in
     Linux) OS=linux ;;
     Darwin) OS=macos ;;
     *)
-        echo "ERROR: Use setup.cmd or setup.ps1 on Windows." >&2
+        echo "Please use the Windows setup launcher on this computer." >&2
         exit 2
         ;;
 esac
@@ -24,7 +26,7 @@ case "$(uname -m)" in
     x86_64|amd64) ARCH=x86_64 ;;
     aarch64|arm64) ARCH=arm64 ;;
     *)
-        echo "ERROR: Unsupported architecture: $(uname -m)" >&2
+        echo "Sorry, this computer's architecture is not supported yet." >&2
         exit 2
         ;;
 esac
@@ -38,7 +40,7 @@ for runtime in "$PYTHON_ROOT"/cpython-*-"$OS"-"$ARCH"-none; do
 done
 
 if [ -z "$PYTHON" ]; then
-    echo "ERROR: No bundled Python runtime for $OS ($ARCH) was found." >&2
+    echo "Sorry, QuantVex does not include a compatible runtime for this computer yet." >&2
     echo "This source package currently includes the Windows runtime only." >&2
     exit 3
 fi

@@ -21,21 +21,20 @@ exit /b %ERRORLEVEL%
 set "QV_LAUNCHER=%QV_TARGET%\application\control_center\quantvex.cmd"
 
 if not exist "%QV_SOURCE%README.md" (
-  echo ERROR: README.md was not found beside this setup shortcut.
+  echo Sorry, this setup launcher could not find a complete QuantVex installation.
   exit /b 2
 )
 if not exist "%QV_SOURCE%application\control_center\quantvex.cmd" (
-  echo ERROR: The QuantVex project structure is incomplete.
+  echo Sorry, the QuantVex installation files appear to be incomplete.
   exit /b 2
 )
 if /I "%QV_SOURCE:~0,-1%"=="%QV_TARGET%" (
-  echo ERROR: Cannot determine a separate parent installation folder.
+  echo Sorry, the installation folder could not be determined.
   exit /b 2
 )
 
 echo.
-echo QuantVex will move the downloaded project contents into:
-echo   "%QV_TARGET%"
+echo QuantVex will move the downloaded project contents to the selected installation folder.
 echo.
 echo Existing files in the destination will not be overwritten.
 choice /C YN /N /M "Continue with relocation and setup? [Y/N] "
@@ -55,13 +54,13 @@ rem Move all project content, including hidden .git metadata when present.
 robocopy "%QV_ROBO_SOURCE%" "%QV_TARGET%" /E /MOVE /R:2 /W:1 /NFL /NDL /NJH /NJS /NP /XF setup.cmd
 set "QV_ROBOCOPY=%ERRORLEVEL%"
 if %QV_ROBOCOPY% GEQ 8 (
-  echo ERROR: Project relocation failed. Robocopy exit code: %QV_ROBOCOPY%
+  echo Sorry, QuantVex could not move the project files. Please check the destination and try again.
   echo The shortcut has been kept for recovery. Inspect both folders before retrying.
   exit /b %QV_ROBOCOPY%
 )
 
 if not exist "%QV_LAUNCHER%" (
-  echo ERROR: The launcher was not found after relocation.
+  echo Sorry, QuantVex could not complete the installation. Please try again.
   echo The shortcut has been kept for recovery.
   exit /b 4
 )
@@ -70,7 +69,7 @@ call "%QV_LAUNCHER%" setup
 set "QV_SETUP_RESULT=%ERRORLEVEL%"
 if not "%QV_SETUP_RESULT%"=="0" (
   echo.
-  echo ERROR: QuantVex setup failed with exit code %QV_SETUP_RESULT%.
+  echo Sorry, QuantVex setup could not be completed. Please try again.
   echo The setup shortcut has been kept for recovery.
   exit /b %QV_SETUP_RESULT%
 )

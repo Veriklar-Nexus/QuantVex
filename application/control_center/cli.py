@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -218,51 +219,57 @@ def inspect(layout: dict[str, Path]) -> dict[str, Any]:
 
 
 def print_status(report: dict[str, Any]) -> None:
-    print(f"QuantVex root: {report['root']}")
-    print(f"Project Python: {report.get('base_python_version', 'NOT FOUND')}")
-    print(f"Python path: {report.get('base_python') or 'NOT FOUND'}")
-    print(f"uv: {report.get('uv') or 'NOT FOUND'}")
-    for key, label in (
-        ("application_environment", "Application environment"),
-        ("development_environment", "Development environment"),
-    ):
-        item = report.get(key)
-        if item is None:
-            print(f"{label}: NOT CONFIGURED")
-        else:
-            state = "READY" if item["valid"] else "NEEDS ATTENTION"
-            print(f"{label}: {state} — {item['message']}")
-            print(f"  {item['path']}")
+    print("\nQuantVex status\n")
+    print(
+        "Application environment: "
+        + (
+            "Ready"
+            if report.get("application_environment", {}).get("valid")
+            else "Needs setup"
+        )
+    )
+    development = report.get("development_environment")
+    if development is not None:
+        print(
+            "Development environment: "
+            + ("Ready" if development["valid"] else "Needs setup")
+        )
     tools = report.get("development_tools")
     if tools is not None:
-        print("Development tools:")
-        for name, available in tools.items():
-            print(f"  {name}: {'READY' if available else 'MISSING'}")
+        missing = [name for name, available in tools.items() if not available]
+        print(
+            "Development tools: "
+            + ("Ready" if not missing else "Some tools need attention")
+        )
+    print("\nUse 'quantvex verify' to check that everything is ready.")
 
 
 def ensure_environment(uv_path: Path, base_python: Path, target: Path) -> None:
     venv_python = venv_python_path(target)
     valid, message = environment_is_valid(venv_python, base_python)
     if valid:
-        print(f"Already ready: {target} ({message})")
+        print(f"  {message.capitalize()}.")
         return
     if target.exists() and not venv_python.exists():
         raise RuntimeError(
-            f"Environment directory exists but is incomplete: {target}. "
-            "No files were removed; inspect or repair it before retrying."
+            "Sorry, an existing environment is incomplete. No files were changed. "
+            "Please run 'quantvex setup' again or contact support "
+            "if the issue continues."
         )
     target.parent.mkdir(parents=True, exist_ok=True)
-    print(f"Creating environment: {target}")
+    print("  Preparing the environment...")
     result = run(
         [str(uv_path), "venv", "--python", str(base_python), str(target)],
         check=False,
     )
     if result.returncode:
-        raise RuntimeError(result.stderr.strip() or result.stdout.strip())
+        raise RuntimeError(
+            "The environment could not be prepared. Please try setup again."
+        )
     valid, message = environment_is_valid(venv_python, base_python)
     if not valid:
-        raise RuntimeError(f"Created environment failed verification: {message}")
-    print(f"Created and verified: {target} ({message})")
+        raise RuntimeError("The environment could not be verified after setup.")
+    print("  The environment is ready.")
 
 
 def write_runtime_registry(layout: dict[str, Path], base_python: Path) -> None:
@@ -276,8 +283,8 @@ def write_runtime_registry(layout: dict[str, Path], base_python: Path) -> None:
                 existing = loaded
         except json.JSONDecodeError as exc:
             raise RuntimeError(
-                f"Runtime registry contains invalid JSON; "
-                f"left unchanged: {registry_path}"
+                "The runtime information could not be read. "
+                "No existing data was changed."
             ) from exc
 
     existing.update(
@@ -341,14 +348,28 @@ def ensure_layout_directories(layout: dict[str, Path]) -> None:
         directory.mkdir(parents=True, exist_ok=True)
 
 
+def remove_first_run_launchers(layout: dict[str, Path]) -> None:
+    """Remove root setup launchers after the first setup is fully successful."""
+    for name in ("setup", "setup.cmd", "setup.ps1"):
+        launcher = layout["root"] / name
+        if launcher.is_file():
+            launcher.unlink()
+
+
 def setup(layout: dict[str, Path]) -> int:
     ensure_layout_directories(layout)
     base_python = discover_base_python(layout["python_root"])
     if base_python is None:
-        print("ERROR: No project-managed CPython runtime was found.")
+        print(
+            "Sorry, QuantVex could not find a required runtime. "
+            "Please check your installation and try again."
+        )
         return 2
     if not layout["uv"].is_file():
-        print(f"ERROR: Project-managed uv was not found: {layout['uv']}")
+        print(
+            "Sorry, a required setup component is missing. "
+            "Please check your installation and try again."
+        )
         return 2
 
     ensure_environment(layout["uv"], base_python, layout["application_venv"])
@@ -374,8 +395,10 @@ def setup(layout: dict[str, Path]) -> int:
                 env=command_env,
             )
             if result.returncode:
-                raise RuntimeError(result.stderr.strip() or result.stdout.strip())
-            print("Development tools synchronized from requirements-dev.lock.")
+                raise RuntimeError(
+                    "Development tools could not be prepared. Please try setup again."
+                )
+            print("Development tools are ready.")
 
             git_metadata = layout["root"] / ".git"
             pre_commit = tool_executable_path(
@@ -402,11 +425,19 @@ def setup(layout: dict[str, Path]) -> int:
                     cwd=layout["root"],
                 )
                 if result.returncode:
-                    raise RuntimeError(result.stderr.strip() or result.stdout.strip())
-                print("Git pre-commit hook installed and ready.")
+                    raise RuntimeError(
+                        "Development checks could not be prepared. "
+                        "Please try setup again."
+                    )
+                print("Development checks are ready.")
 
     write_runtime_registry(layout, base_python)
-    print("Environment setup completed. Run 'quantvex' to start QV.")
+    # The application environment has been created and verified at this point.
+    # Root launchers are only needed for the first setup and remain available
+    # whenever setup fails before reaching this point.
+    remove_first_run_launchers(layout)
+    print("\nYou're all set! QuantVex setup is complete.")
+    print("You can now run 'quantvex start' to talk with QV.")
     return 0
 
 
@@ -419,23 +450,34 @@ def run_tests(layout: dict[str, Path]) -> int:
     )
     if not dev_python.is_file() or not pytest.is_file():
         print(
-            "ERROR: Development environment is not ready. Run 'quantvex setup' first."
+            "Sorry, the environment has not been configured yet.\n"
+            "Please run the 'quantvex setup' command first, then try again."
         )
         return 2
 
-    print("Running QuantVex development test suite...\n")
+    print("Let's check that everything is working correctly...\n")
     result = run(
-        [str(dev_python), "-m", "pytest", str(layout["dev_root"] / "tests")],
+        [str(dev_python), "-m", "pytest", "-q", str(layout["dev_root"] / "tests")],
         check=False,
         cwd=layout["root"],
     )
-    if result.stdout:
-        print(result.stdout, end="" if result.stdout.endswith("\n") else "\n")
-    if result.stderr:
+    summary = next(
+        (
+            line.strip().strip("=").strip()
+            for line in reversed(result.stdout.splitlines())
+            if re.search(r"\bin [0-9.]+s\b", line)
+            and re.search(r"\b(passed|failed|error|skipped)\b", line)
+        ),
+        None,
+    )
+    if summary:
+        print(f"Test results: {summary}")
+    if result.returncode == 0:
+        print("\nGreat! All required checks passed.")
+    else:
         print(
-            result.stderr,
-            file=sys.stderr,
-            end="" if result.stderr.endswith("\n") else "\n",
+            "\nSorry, some checks did not pass. "
+            "Please review the test results and try again."
         )
     return result.returncode
 
@@ -444,7 +486,8 @@ def start_qv(layout: dict[str, Path]) -> int:
     """Start the interactive console connected to the current QV prompt receiver."""
     if not layout["application_venv"].is_dir():
         print(
-            "ERROR: Application environment is not ready. Run 'quantvex setup' first."
+            "Sorry, QuantVex has not been set up yet.\n"
+            "Please run the 'quantvex setup' command first, then try again."
         )
         return 2
 
@@ -454,8 +497,12 @@ def start_qv(layout: dict[str, Path]) -> int:
 
     try:
         from quantvex_mind.qv import receive_prompt
-    except ImportError as exc:
-        print(f"ERROR: Could not load QV: {exc}", file=sys.stderr)
+    except ImportError:
+        print(
+            "Sorry, QuantVex couldn't start right now. "
+            "Please run 'quantvex verify' and try again.",
+            file=sys.stderr,
+        )
         return 1
 
     print("QuantVex is ready. You are connected to QV.")
@@ -480,7 +527,7 @@ def start_qv(layout: dict[str, Path]) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="quantvex",
-        description="Set up QuantVex or inspect environment readiness.",
+        description="Set up, check, or start QuantVex.",
     )
     parser.add_argument(
         "command",
@@ -494,8 +541,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "setup":
         try:
             return setup(layout)
-        except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
+        except OSError, RuntimeError, subprocess.CalledProcessError:
+            print(
+                "Sorry, QuantVex setup couldn't be completed. Please try again. "
+                "If the problem continues, check the diagnostic details.",
+                file=sys.stderr,
+            )
             return 1
     if args.command == "test":
         return run_tests(layout)
@@ -517,9 +568,12 @@ def main(argv: list[str] | None = None) -> int:
         ready = ready and bool(report["development_environment"]["valid"])
         ready = ready and all(report.get("development_tools", {}).values())
     if ready:
-        print("Verification: PASS")
+        print("\nEverything looks good. QuantVex is ready to use.")
         return 0
-    print("Verification: FAIL")
+    print(
+        "\nSorry, QuantVex is not fully ready yet. "
+        "Please run 'quantvex setup' and then try 'quantvex verify' again."
+    )
     return 1
 
 

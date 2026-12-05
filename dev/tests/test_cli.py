@@ -1,6 +1,8 @@
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -77,6 +79,30 @@ class QuantVexCliTests(unittest.TestCase):
                 cli.venv_python_path(environment),
                 environment / "Scripts" / "python.exe",
             )
+
+    def test_status_output_is_user_friendly_and_hides_system_paths(self) -> None:
+        output = StringIO()
+        report = {
+            "root": str(PROJECT_ROOT),
+            "application_environment": {
+                "valid": True,
+                "path": str(PROJECT_ROOT / "app"),
+            },
+            "development_environment": {
+                "valid": False,
+                "path": str(PROJECT_ROOT / "dev"),
+            },
+            "development_tools": {"ruff": True, "pytest": True, "pre-commit": False},
+        }
+        with redirect_stdout(output):
+            cli.print_status(report)
+
+        message = output.getvalue()
+        self.assertIn("QuantVex status", message)
+        self.assertIn("Application environment: Ready", message)
+        self.assertIn("Development environment: Needs setup", message)
+        self.assertNotIn(str(PROJECT_ROOT), message)
+        self.assertNotIn("\\app", message)
 
 
 if __name__ == "__main__":

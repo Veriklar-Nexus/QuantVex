@@ -1,4 +1,4 @@
-# Security Policy
+﻿# Security Policy
 
 ## Project status
 
@@ -30,7 +30,7 @@ The project is being designed around the following requirements; these are desig
 
 ## Current limitations
 
-The Knowledge Store has an initial encrypted-storage implementation, but production hardening remains incomplete. Outstanding work includes Windows credential-vault integration verification, filesystem ACL review, database path and reparse-point protection, migration and recovery design, key lifecycle management, and broader failure-handling tests. Do not store sensitive production data in this development build.
+The current QV milestone does not include a database, Knowledge Store or credential-vault integration. These capabilities have not been implemented in the active project. Do not store sensitive production data in this development build.
 
 ## Dependency and source review
 

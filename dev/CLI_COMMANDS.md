@@ -1,0 +1,115 @@
+﻿# QuantVex CLI â€” Development Reference
+
+**Purpose:** Keep a verified record of the command-line interface implemented and tested during development. Use this reference when preparing the end-user documentation for a release.
+
+**Status:** Development reference â€” not release documentation. Update this file whenever a CLI command, launcher, or user-visible behavior changes. Record platform-specific verification separately; do not describe an untested platform as supported.
+
+## 1. First-time setup launchers
+
+Run the launcher from the QuantVex project directory. These are first-run bootstrap entry points, not the permanent CLI.
+
+| Platform / shell | Command | Role |
+|---|---|---|
+| Windows Command Prompt | `setup` | Starts first-time setup through the Windows command launcher. |
+| Windows PowerShell | `.\setup.ps1` | Explicitly runs the project PowerShell launcher. |
+| Linux/macOS shell | `./setup` | Starts setup through the POSIX launcher. |
+
+PowerShell can resolve `setup` to another command (for example, Pester). Use `.\setup.ps1` to explicitly select the project launcher.
+
+### First-run cleanup behavior
+
+After setup has completed successfully, the setup process removes these root-level bootstrap launchers:
+
+- `setup`
+- `setup.cmd`
+- `setup.ps1`
+
+Cleanup occurs only after the application environment has been created and verified, development setup (when applicable) has completed, and the runtime registry has been written. If setup fails before successful completion, the launchers are retained so the user can retry. This cleanup behavior is implemented in the current Development working copy and must be re-verified in the release test cycle.
+
+## 2. Permanent CLI launcher
+
+The permanent Windows CLI launcher is:
+
+```text
+application\control_center\quantvex.cmd
+```
+
+The documented user-facing command name is `quantvex`. Where that command is available in the user's shell, use the commands below. The project launcher can also be invoked directly from the project root, for example:
+
+```powershell
+.\application\control_center\quantvex.cmd status
+```
+
+The permanent CLI remains after first-run setup launchers are removed.
+
+## 3. Implemented CLI commands
+
+| Command | Purpose | Implemented behavior |
+|---|---|---|
+| `quantvex` | Show help | Prints available command help. It does not start QV. |
+| `quantvex setup` | Prepare environments | Creates/verifies the application environment and, in a development checkout, prepares the isolated development environment and development tools. |
+| `quantvex status` | Inspect readiness | Shows whether the application environment, development environment (when present), and development tools are ready. |
+| `quantvex verify` | Verify installation | Checks required runtime, uv, application environment, and development environment/tools when the development tree is present. Returns a success or not-ready exit status. |
+| `quantvex test` | Run development tests | Runs pytest using the isolated development environment against `dev/tests`; displays a concise test summary. |
+| `quantvex start` | Start QV console | Opens an interactive console connected to `quantvex_mind.qv.receive_prompt`. Enter a prompt at `You:`; use `/exit` or `/quit` to close. |
+
+### Current QV response limitation
+
+The console and prompt-receiver connection are implemented and tested, but the current QV receiver is still a placeholder: it responds with `hi`. Model/provider connectivity, intelligent intent understanding, specialist delegation, and full agent reasoning are not yet implemented. Do not describe `quantvex start` as a fully intelligent AI assistant in release documentation until those capabilities exist and are verified.
+
+## 4. Verification record
+
+The following commands and behaviors have been exercised in the Windows Development/Testing workflow:
+
+| Command / check | Verification recorded |
+|---|---|
+| `quantvex setup` | Setup completed in a fresh Testing copy and prepared the project-managed environments. |
+| `quantvex status` | Ran successfully in the fresh Testing copy. |
+| `quantvex verify` | Passed in Development and in the fresh Testing copy. |
+| `quantvex test` | Passed in Development and in the fresh Testing copy. The current Development suite result after removing deferred database code: **17 passed, 3 subtests passed**. |
+| `quantvex start` | Interactive session tested: prompt accepted, QV returned `hi`, and `/exit` closed the session. |
+| Bare `quantvex` | Help behavior is implemented; it does not start QV. |
+| First-run launcher cleanup | Cleanup function is covered by a test confirming all three root launcher files are removed. End-to-end first-run deletion has not yet been re-run in a disposable fresh installation after this latest change. |
+
+**Platform scope:** The current bundled runtime is Windows. Linux/macOS launcher and runtime-layout handling exist in source, but matching bundled runtimes and platform-specific dependencies are not currently included and those platforms are not verified for setup completion.
+
+## 5. Development checks (maintainer commands)
+
+These are project-development checks, not end-user product commands. Run from the project root in the prepared Development checkout:
+
+```powershell
+# Lint
+.\dev\.venv\Scripts\python.exe -m ruff check --config dev\pyproject.toml application\control_center quantvex_mind dev\tests
+
+# Formatting verification
+.\dev\.venv\Scripts\python.exe -m ruff format --check --config dev\pyproject.toml application\control_center quantvex_mind dev\tests
+
+# Full test suite
+.\dev\.venv\Scripts\python.exe -m pytest -q dev\tests
+
+# Check patch whitespace
+git diff --check
+```
+
+The current working-copy verification after the QV-only cleanup was:
+
+- Ruff lint: passed.
+- Ruff format check: passed.
+- Pytest: **17 passed, 3 subtests passed; no skipped tests**.
+- `git diff --check`: passed.
+
+## 6. Release-documentation checklist
+
+Before turning this reference into user documentation:
+
+1. Verify the exact commands and launcher names in the release package.
+2. Test first-time setup from a clean copy on every platform claimed as supported.
+3. Confirm root bootstrap launchers disappear only after successful setup and remain after a failed setup.
+4. Confirm the permanent CLI still works after bootstrap launcher cleanup.
+5. Verify command output, exit behavior, and recovery guidance from a non-developer user's perspective.
+6. Remove maintainer-only checks and internal implementation details from the end-user guide.
+7. Clearly distinguish implemented behavior from planned or unavailable capabilities.
+
+---
+
+**Maintenance note:** This file is an internal development record. It is not a promise of release support, a stable public CLI contract, or a substitute for release-specific testing.
