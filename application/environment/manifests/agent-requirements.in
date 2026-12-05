@@ -1,0 +1,7 @@
+# QuantVex intelligence runtime dependencies.
+# SQLCipher provides encrypted embedded SQLite storage.
+sqlcipher3==0.6.5
+# Windows uses the native Windows credential-vault backend.
+keyring==25.7.0; platform_system == "Windows"
+# Linux desktop uses the Secret Service backend via jeepney.
+keyring[jeepney]==25.7.0; platform_system == "Linux"

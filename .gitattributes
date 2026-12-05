@@ -1,0 +1,15 @@
+* text=auto
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.py text eol=lf
+*.toml text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+*.in text eol=lf
+*.lock text eol=lf
+*.json text eol=lf
+*.exe binary
+*.dll binary
+*.pyd binary
+*.zip binary

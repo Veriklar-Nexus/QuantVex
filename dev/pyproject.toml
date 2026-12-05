@@ -1,0 +1,11 @@
+[tool.ruff]
+line-length = 88
+target-version = "py314"
+cache-dir = "dev/tmp/.ruff-cache"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+cache_dir = "tmp/.pytest-cache"

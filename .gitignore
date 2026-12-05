@@ -1,0 +1,88 @@
+# ============================================================
+# HIDDEN FILES AND DIRECTORIES
+# Ignore hidden items by default; retain required project files.
+# ============================================================
+
+.*
+!.gitignore
+!.gitattributes
+!dev/.pre-commit-config.yaml
+
+
+# ============================================================
+# PRIVATE WORKING DOCUMENTS
+# Maintained locally; not distributed through Git.
+# ============================================================
+
+/QuantVex_Vision.md
+/QuantVex_Development.md
+
+
+# ============================================================
+# PYTHON ENVIRONMENTS
+# ============================================================
+
+**/.venv/
+**/venv/
+
+
+# ============================================================
+# PYTHON CACHE AND GENERATED FILES
+# ============================================================
+
+__pycache__/
+*.py[co]
+htmlcov/
+
+
+# ============================================================
+# PROJECT TEMPORARY FILES AND PACKAGE CACHES
+# ============================================================
+
+dev/tmp/
+application/environment/temp/
+application/environment/python/.temp/
+application/environment/packages/cache/
+application/environment/packages/downloads/
+
+
+# ============================================================
+# LOCAL RUNTIME ALIASES
+# Track the versioned Python runtime directory instead.
+# ============================================================
+
+application/environment/python/cpython-3.14-windows-x86_64-none/
+
+
+# ============================================================
+# DEVELOPMENT-ONLY UTILITIES
+# ============================================================
+
+dev/tools/
+
+
+# ============================================================
+# MUTABLE RUNTIME REGISTRATION AND USER DATA
+# ============================================================
+
+data/registration/
+Data/registration/
+Data/Settings/
+Data/Secrets/
+Data/Profiles/
+Data/Outputs/
+
+
+# ============================================================
+# LOG FILES
+# ============================================================
+
+*.log
+# Private local data and refresh backups
+/data/backup/
+/data/knowledge/
+/data/outputs/
+/data/profiles/
+/data/secrets/
+/data/settings/
+

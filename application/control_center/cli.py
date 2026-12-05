@@ -1,0 +1,401 @@
+"""QuantVex environment preparation CLI.
+
+This bootstrap CLI intentionally uses only the Python standard library.
+It prepares the project-managed environments; it does not implement Agent features.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+
+def find_child(parent: Path, name: str) -> Path:
+    """Find a direct child by name without depending on directory casing."""
+    if not parent.is_dir():
+        return parent / name
+    for child in parent.iterdir():
+        if child.name.casefold() == name.casefold():
+            return child
+    return parent / name
+
+
+def resolve_layout() -> dict[str, Path]:
+    """Resolve the root and supported development/installed directory layouts."""
+    root = Path(__file__).resolve().parents[2]
+    application = find_child(root, "application")
+    if not application.is_dir():
+        application = find_child(root, "Application")
+
+    environment = find_child(application, "environment")
+    control_center = find_child(application, "control_center")
+    python_root = find_child(environment, "python")
+    tools_root = find_child(environment, "tools")
+    uv_path = find_child(find_child(tools_root, "uv"), "uv.exe")
+
+    data_root = find_child(root, "data")
+    if not data_root.is_dir():
+        data_root = find_child(root, "Data")
+    registration = find_child(data_root, "registration")
+
+    dev_root = find_child(root, "dev")
+    return {
+        "root": root,
+        "application": application,
+        "environment": environment,
+        "control_center": control_center,
+        "python_root": python_root,
+        "uv": uv_path,
+        "application_venv": find_child(environment, ".venv"),
+        "dev_root": dev_root,
+        "dev_venv": find_child(dev_root, ".venv"),
+        "registration": registration,
+        "runtimes_registry": find_child(registration, "runtimes.json"),
+    }
+
+
+def discover_base_python(python_root: Path) -> Path | None:
+    """Find a versioned project-managed CPython runtime, excluding aliases."""
+    if not python_root.is_dir():
+        return None
+    candidates = sorted(
+        (
+            item / "python.exe"
+            for item in python_root.glob("cpython-*-windows-*-none")
+            if item.is_dir() and not item.is_symlink()
+        ),
+        reverse=True,
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def run(
+    command: list[str],
+    *,
+    check: bool = True,
+    env: dict[str, str] | None = None,
+    cwd: Path | None = None,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        command,
+        check=check,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        cwd=cwd,
+    )
+
+
+def python_details(python_exe: Path) -> dict[str, str]:
+    code = (
+        "import json,sys; "
+        "print(json.dumps({'version':sys.version.split()[0],"
+        "'executable':sys.executable,'prefix':sys.prefix,"
+        "'base_prefix':sys.base_prefix}))"
+    )
+    result = run([str(python_exe), "-c", code])
+    return json.loads(result.stdout.strip())
+
+
+def environment_is_valid(venv_python: Path, base_python: Path) -> tuple[bool, str]:
+    if not venv_python.is_file():
+        return False, "virtual environment Python is missing"
+    try:
+        details = python_details(venv_python)
+        expected_prefix = venv_python.parent.parent.resolve()
+        actual_prefix = Path(details["prefix"]).resolve()
+        expected_base = base_python.parent.resolve()
+        actual_base = Path(details["base_prefix"]).resolve()
+        if actual_prefix != expected_prefix:
+            return False, "virtual environment prefix does not match its directory"
+        if actual_base != expected_base:
+            return False, "virtual environment uses an unexpected base Python"
+        cfg = venv_python.parent.parent / "pyvenv.cfg"
+        if not cfg.is_file():
+            return False, "pyvenv.cfg is missing"
+        cfg_text = cfg.read_text(encoding="utf-8", errors="replace").casefold()
+        if "include-system-site-packages = false" not in cfg_text:
+            return False, "system site-packages are not explicitly disabled"
+        return True, f"Python {details['version']} — isolated"
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+        return False, f"could not inspect environment: {exc}"
+
+
+def inspect(layout: dict[str, Path]) -> dict[str, Any]:
+    base_python = discover_base_python(layout["python_root"])
+    uv_path = layout["uv"]
+    result: dict[str, Any] = {
+        "root": str(layout["root"]),
+        "base_python": str(base_python) if base_python else None,
+        "uv": str(uv_path) if uv_path.is_file() else None,
+        "application_environment": None,
+        "development_environment": None,
+        "development_tools": None,
+    }
+    if base_python:
+        result["base_python_version"] = python_details(base_python)["version"]
+        app_valid, app_message = environment_is_valid(
+            layout["application_venv"] / "Scripts" / "python.exe", base_python
+        )
+        result["application_environment"] = {
+            "path": str(layout["application_venv"]),
+            "valid": app_valid,
+            "message": app_message,
+        }
+        if layout["dev_root"].is_dir():
+            dev_valid, dev_message = environment_is_valid(
+                layout["dev_venv"] / "Scripts" / "python.exe", base_python
+            )
+            result["development_environment"] = {
+                "path": str(layout["dev_venv"]),
+                "valid": dev_valid,
+                "message": dev_message,
+            }
+            scripts = layout["dev_venv"] / "Scripts"
+            result["development_tools"] = {
+                name: (scripts / f"{name}.exe").is_file()
+                for name in ("ruff", "pytest", "pre-commit")
+            }
+    return result
+
+
+def print_status(report: dict[str, Any]) -> None:
+    print(f"QuantVex root: {report['root']}")
+    print(f"Project Python: {report.get('base_python_version', 'NOT FOUND')}")
+    print(f"Python path: {report.get('base_python') or 'NOT FOUND'}")
+    print(f"uv: {report.get('uv') or 'NOT FOUND'}")
+    for key, label in (
+        ("application_environment", "Application environment"),
+        ("development_environment", "Development environment"),
+    ):
+        item = report.get(key)
+        if item is None:
+            print(f"{label}: NOT CONFIGURED")
+        else:
+            state = "READY" if item["valid"] else "NEEDS ATTENTION"
+            print(f"{label}: {state} — {item['message']}")
+            print(f"  {item['path']}")
+    tools = report.get("development_tools")
+    if tools is not None:
+        print("Development tools:")
+        for name, available in tools.items():
+            print(f"  {name}: {'READY' if available else 'MISSING'}")
+
+
+def ensure_environment(uv_path: Path, base_python: Path, target: Path) -> None:
+    venv_python = target / "Scripts" / "python.exe"
+    valid, message = environment_is_valid(venv_python, base_python)
+    if valid:
+        print(f"Already ready: {target} ({message})")
+        return
+    if target.exists() and not venv_python.exists():
+        raise RuntimeError(
+            f"Environment directory exists but is incomplete: {target}. "
+            "No files were removed; inspect or repair it before retrying."
+        )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    print(f"Creating environment: {target}")
+    result = run(
+        [str(uv_path), "venv", "--python", str(base_python), str(target)],
+        check=False,
+    )
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or result.stdout.strip())
+    valid, message = environment_is_valid(venv_python, base_python)
+    if not valid:
+        raise RuntimeError(f"Created environment failed verification: {message}")
+    print(f"Created and verified: {target} ({message})")
+
+
+def write_runtime_registry(layout: dict[str, Path], base_python: Path) -> None:
+    registry_path = layout["runtimes_registry"]
+    registry_path.parent.mkdir(parents=True, exist_ok=True)
+    existing: dict[str, Any] = {}
+    if registry_path.is_file():
+        try:
+            loaded = json.loads(registry_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing = loaded
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(
+                f"Runtime registry contains invalid JSON; "
+                f"left unchanged: {registry_path}"
+            ) from exc
+
+    existing.update(
+        {
+            "schema_version": 1,
+            "managed_by": "QuantVex Environment Setup CLI",
+            "updated_at": datetime.now(UTC).isoformat(),
+            "python": {
+                "version": python_details(base_python)["version"],
+                "path": str(base_python.relative_to(layout["root"])),
+            },
+            "uv": {
+                "path": str(layout["uv"].relative_to(layout["root"])),
+                "version": run([str(layout["uv"]), "--version"]).stdout.strip(),
+            },
+            "application_environment": str(
+                layout["application_venv"].relative_to(layout["root"])
+            ),
+        }
+    )
+    if layout["dev_root"].is_dir():
+        existing["development_environment"] = str(
+            layout["dev_venv"].relative_to(layout["root"])
+        )
+
+    temporary = registry_path.with_suffix(registry_path.suffix + ".tmp")
+    temporary.write_text(
+        json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(registry_path)
+
+
+def ensure_layout_directories(layout: dict[str, Path]) -> None:
+    """Create required empty directories that source control cannot preserve."""
+    required = [
+        layout["application"] / "control_center" / "commands",
+        layout["application"] / "control_center" / "installation",
+        layout["application"] / "control_center" / "update",
+        layout["application"] / "control_center" / "repair",
+        layout["application"] / "control_center" / "diagnostics",
+        layout["application"] / "control_center" / "setup",
+        layout["environment"] / "manifests",
+        layout["environment"] / "packages" / "cache",
+        layout["environment"] / "packages" / "downloads",
+        layout["environment"] / "recovery",
+        layout["environment"] / "temp",
+        layout["registration"],
+    ]
+    if layout["dev_root"].is_dir():
+        required.extend(
+            [
+                layout["dev_root"] / "tmp",
+                layout["root"] / "quantvex_mind",
+            ]
+        )
+    else:
+        required.append(layout["root"] / "quantvex_mind")
+
+    for directory in required:
+        directory.mkdir(parents=True, exist_ok=True)
+
+
+def setup(layout: dict[str, Path]) -> int:
+    ensure_layout_directories(layout)
+    base_python = discover_base_python(layout["python_root"])
+    if base_python is None:
+        print("ERROR: No project-managed CPython runtime was found.")
+        return 2
+    if not layout["uv"].is_file():
+        print(f"ERROR: Project-managed uv was not found: {layout['uv']}")
+        return 2
+
+    ensure_environment(layout["uv"], base_python, layout["application_venv"])
+    if layout["dev_root"].is_dir():
+        ensure_environment(layout["uv"], base_python, layout["dev_venv"])
+        dev_lock = layout["dev_root"] / "requirements-dev.lock"
+        if dev_lock.is_file():
+            dev_python = layout["dev_venv"] / "Scripts" / "python.exe"
+            cache_dir = layout["dev_root"] / "tmp" / "uv-cache"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            command_env = os.environ.copy()
+            command_env["UV_CACHE_DIR"] = str(cache_dir)
+            result = run(
+                [
+                    str(layout["uv"]),
+                    "pip",
+                    "sync",
+                    "--python",
+                    str(dev_python),
+                    str(dev_lock),
+                ],
+                check=False,
+                env=command_env,
+            )
+            if result.returncode:
+                raise RuntimeError(result.stderr.strip() or result.stdout.strip())
+            print("Development tools synchronized from requirements-dev.lock.")
+
+            git_metadata = layout["root"] / ".git"
+            pre_commit = layout["dev_venv"] / "Scripts" / "pre-commit.exe"
+            hook_config = layout["dev_root"] / ".pre-commit-config.yaml"
+            if git_metadata.exists() and pre_commit.is_file() and hook_config.is_file():
+                hook_cache = layout["dev_root"] / "tmp" / "pre-commit-cache"
+                hook_cache.mkdir(parents=True, exist_ok=True)
+                hook_env = os.environ.copy()
+                hook_env["PRE_COMMIT_HOME"] = str(hook_cache)
+                result = run(
+                    [
+                        str(pre_commit),
+                        "install",
+                        "--config",
+                        str(hook_config),
+                        "--install-hooks",
+                    ],
+                    check=False,
+                    env=hook_env,
+                    cwd=layout["root"],
+                )
+                if result.returncode:
+                    raise RuntimeError(result.stderr.strip() or result.stdout.strip())
+                print("Git pre-commit hook installed and ready.")
+
+    write_runtime_registry(layout, base_python)
+    print("Environment setup completed. Run 'quantvex verify' to check readiness.")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="quantvex",
+        description="Prepare and verify the QuantVex development environment.",
+    )
+    parser.add_argument(
+        "command",
+        choices=("setup", "status", "verify"),
+        help="setup environments, inspect status, or verify readiness",
+    )
+    args = parser.parse_args(argv)
+    layout = resolve_layout()
+
+    if args.command == "setup":
+        try:
+            return setup(layout)
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    report = inspect(layout)
+    print_status(report)
+    if args.command == "status":
+        return 0
+
+    required = ("base_python", "uv", "application_environment")
+    ready = all(report.get(key) for key in required)
+    ready = ready and bool(report["application_environment"]["valid"])
+    if report.get("development_environment") is not None:
+        ready = ready and bool(report["development_environment"]["valid"])
+        ready = ready and all(report.get("development_tools", {}).values())
+    if ready:
+        print("Verification: PASS")
+        return 0
+    print("Verification: FAIL")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
