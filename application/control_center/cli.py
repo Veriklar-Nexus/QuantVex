@@ -542,7 +542,7 @@ def start_quantvex(layout: dict[str, Path]) -> int:
     while True:
         try:
             prompt = input("You: ")
-        except EOFError, KeyboardInterrupt:
+        except (EOFError, KeyboardInterrupt):
             print("\nQuantVex session ended.")
             return 0
 
@@ -581,7 +581,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "setup":
         try:
             return setup(layout, development=args.development)
-        except OSError, RuntimeError, subprocess.CalledProcessError:
+        except (OSError, RuntimeError, subprocess.CalledProcessError):
             print(
                 "Sorry, QuantVex setup couldn't be completed. Please try again. "
                 "If the problem continues, check the diagnostic details.",
