@@ -1,7 +1,6 @@
 """Tests for the basic QV prompt receiver."""
 
 import pytest
-
 from quantvex_mind.qv import receive_prompt
 
 

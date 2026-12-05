@@ -359,59 +359,16 @@ def setup(layout: dict[str, Path]) -> int:
     return 0
 
 
-def chat(layout: dict[str, Path]) -> int:
-    """Run the interactive QV prompt session."""
-    app_python = layout["application_venv"] / "Scripts" / "python.exe"
-    base_python = discover_base_python(layout["python_root"])
-    if base_python is None:
-        print("ERROR: QuantVex's bundled Python runtime was not found.")
-        print("Run 'quantvex setup' first.")
-        return 2
-    valid, message = environment_is_valid(app_python, base_python)
-    if not valid:
-        print(f"ERROR: QuantVex is not ready: {message}")
-        print("Run 'quantvex setup' first.")
-        return 2
-
-    root_text = str(layout["root"])
-    if root_text not in sys.path:
-        sys.path.insert(0, root_text)
-    try:
-        from quantvex_mind.qv import receive_prompt
-    except ImportError as exc:
-        print(f"ERROR: QV prompt receiver could not be loaded: {exc}")
-        return 2
-
-    print("\nQuantVex is ready. Type 'exit' or 'quit' to close.\n")
-    while True:
-        try:
-            prompt = input("You > ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print("\nQuantVex session closed.")
-            return 0
-        if prompt.casefold() in {"exit", "quit"}:
-            print("QuantVex session closed.")
-            return 0
-        if not prompt:
-            continue
-        try:
-            response = receive_prompt(prompt)
-        except (TypeError, ValueError, RuntimeError) as exc:
-            print(f"QV error: {exc}")
-            continue
-        print(f"QV > {response}")
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="quantvex",
-        description="Set up QuantVex, inspect readiness, or talk to QV.",
+        description="Set up QuantVex or inspect environment readiness.",
     )
     parser.add_argument(
         "command",
         nargs="?",
-        choices=("setup", "status", "verify", "chat"),
-        help="setup, inspect status, verify readiness, or start chat (default)",
+        choices=("setup", "status", "verify"),
+        help="setup, inspect status, or verify readiness",
     )
     args = parser.parse_args(argv)
     layout = resolve_layout()
@@ -422,8 +379,9 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1
-    if args.command in (None, "chat"):
-        return chat(layout)
+    if args.command is None:
+        parser.print_help()
+        return 0
 
     report = inspect(layout)
     print_status(report)
