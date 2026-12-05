@@ -46,3 +46,11 @@ QuantVex is intended to have a usable open-source basic edition, but its license
 ## Project status
 
 QuantVex is actively being developed. Interfaces, architecture, and implementation details may change. Do not rely on this repository as a stable API or production deployment.
+
+
+## CLI commands
+
+- `quantvex status` — inspect environment readiness.
+- `quantvex verify` — verify the managed environments and development tools.
+- `quantvex test` — run the development test suite in the isolated development environment.
+- `quantvex start` — open an interactive console connected to QV. The current QV receiver is a verified placeholder and responds with `hi`; model connectivity and agent reasoning are not implemented yet. Type `/exit` or `/quit` to close the session.

@@ -410,6 +410,73 @@ def setup(layout: dict[str, Path]) -> int:
     return 0
 
 
+def run_tests(layout: dict[str, Path]) -> int:
+    """Run the development test suite with its isolated Python environment."""
+    dev_python = venv_python_path(layout["dev_venv"])
+    pytest = tool_executable_path(
+        layout["dev_venv"] / ("Scripts" if platform_key()[0] == "windows" else "bin"),
+        "pytest",
+    )
+    if not dev_python.is_file() or not pytest.is_file():
+        print(
+            "ERROR: Development environment is not ready. Run 'quantvex setup' first."
+        )
+        return 2
+
+    print("Running QuantVex development test suite...\n")
+    result = run(
+        [str(dev_python), "-m", "pytest", str(layout["dev_root"] / "tests")],
+        check=False,
+        cwd=layout["root"],
+    )
+    if result.stdout:
+        print(result.stdout, end="" if result.stdout.endswith("\n") else "\n")
+    if result.stderr:
+        print(
+            result.stderr,
+            file=sys.stderr,
+            end="" if result.stderr.endswith("\n") else "\n",
+        )
+    return result.returncode
+
+
+def start_qv(layout: dict[str, Path]) -> int:
+    """Start the interactive console connected to the current QV prompt receiver."""
+    if not layout["application_venv"].is_dir():
+        print(
+            "ERROR: Application environment is not ready. Run 'quantvex setup' first."
+        )
+        return 2
+
+    root = str(layout["root"])
+    if root not in sys.path:
+        sys.path.insert(0, root)
+
+    try:
+        from quantvex_mind.qv import receive_prompt
+    except ImportError as exc:
+        print(f"ERROR: Could not load QV: {exc}", file=sys.stderr)
+        return 1
+
+    print("QuantVex is ready. You are connected to QV.")
+    print("Type /exit or /quit to end the session.\n")
+    while True:
+        try:
+            prompt = input("You: ")
+        except EOFError, KeyboardInterrupt:
+            print("\nQV session ended.")
+            return 0
+
+        if prompt.strip().casefold() in {"/exit", "/quit"}:
+            print("QV session ended.")
+            return 0
+        if not prompt.strip():
+            continue
+
+        response = receive_prompt(prompt)
+        print(f"QV: {response}\n")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="quantvex",
@@ -418,8 +485,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "command",
         nargs="?",
-        choices=("setup", "status", "verify"),
-        help="setup, inspect status, or verify readiness",
+        choices=("setup", "status", "verify", "test", "start"),
+        help="setup, inspect status, verify readiness, run tests, or start QV",
     )
     args = parser.parse_args(argv)
     layout = resolve_layout()
@@ -430,6 +497,10 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1
+    if args.command == "test":
+        return run_tests(layout)
+    if args.command == "start":
+        return start_qv(layout)
     if args.command is None:
         parser.print_help()
         return 0
