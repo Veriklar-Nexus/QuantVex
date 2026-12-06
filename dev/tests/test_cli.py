@@ -146,6 +146,72 @@ class QuantVexCliTests(unittest.TestCase):
         self.assertNotIn("test_quantvex.py::", message)
         self.assertIn("What you can do:", message)
 
+    def test_verify_stops_after_environment_check_when_not_prepared(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = {
+                "root": root,
+                "python_root": root / "python",
+                "application_venv": root / "application" / ".venv",
+                "dev_root": root / "dev",
+                "dev_venv": root / "dev" / ".venv",
+                "uv": root / "uv.exe",
+                "control_center": root / "application" / "control_center",
+            }
+            output = StringIO()
+            with (
+                patch("cli.discover_base_python", return_value=root / "python.exe"),
+                patch("cli.environment_is_valid", return_value=(False, "not created")),
+                patch(
+                    "cli.Path.is_file",
+                    side_effect=AssertionError("component checks must be skipped"),
+                ),
+                redirect_stdout(output),
+                redirect_stderr(output),
+            ):
+                result = cli.verify_application(layout)
+
+            self.assertEqual(result, 1)
+            message = output.getvalue()
+            self.assertIn("QuantVex environment: Needs attention", message)
+            self.assertIn("Please run 'quantvex setup'", message)
+            self.assertNotIn("Bundled Python runtime:", message)
+            self.assertNotIn("Application CLI:", message)
+            self.assertNotIn("prompt receiver:", message)
+
+    def test_verify_checks_components_only_after_environment_is_ready(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = {
+                "root": root,
+                "python_root": root / "python",
+                "application_venv": root / "application" / ".venv",
+                "dev_root": root / "dev",
+                "dev_venv": root / "dev" / ".venv",
+                "uv": root / "uv.exe",
+                "control_center": root / "application" / "control_center",
+            }
+            layout["control_center"].mkdir(parents=True)
+            (layout["control_center"] / "cli.py").touch()
+            (root / "quantvex_mind").mkdir()
+            (root / "quantvex_mind" / "quantvex.py").touch()
+            (root / "quantvex_mind" / "intent_advisor.py").touch()
+            layout["uv"].touch()
+            output = StringIO()
+            with (
+                patch("cli.discover_base_python", return_value=root / "python.exe"),
+                patch("cli.environment_is_valid", return_value=(True, "ready")),
+                redirect_stdout(output),
+            ):
+                result = cli.verify_application(layout)
+
+            self.assertEqual(result, 0)
+            message = output.getvalue()
+            self.assertIn("QuantVex environment: Verified", message)
+            self.assertIn("Bundled Python runtime: Verified", message)
+            self.assertIn("Application CLI: Verified", message)
+            self.assertIn("Intent Advisor prompt receiver: Verified", message)
+
     def test_status_output_is_unified_and_hides_system_paths(self) -> None:
         output = StringIO()
         report = {

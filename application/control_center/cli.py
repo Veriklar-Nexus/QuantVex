@@ -486,10 +486,61 @@ def setup(layout: dict[str, Path]) -> int:
 
 
 def verify_application(layout: dict[str, Path], *, show_output: bool = True) -> int:
-    """Verify all requirements that apply to this installation."""
+    """Verify the environment first, then inspect application components."""
     base_python = discover_base_python(layout["python_root"])
+    environment_issues: list[str] = []
+
+    # Environment readiness is the prerequisite for all subsequent checks.
+    if base_python is None:
+        environment_ready = False
+        environment_issues.append("Bundled Python runtime is missing")
+    else:
+        app_valid, app_message = environment_is_valid(
+            venv_python_path(layout["application_venv"]), base_python
+        )
+        environment_ready = app_valid
+        if not app_valid:
+            environment_issues.append(f"Application environment: {app_message}")
+
+        if layout["dev_root"].is_dir():
+            dev_valid, dev_message = environment_is_valid(
+                venv_python_path(layout["dev_venv"]), base_python
+            )
+            environment_ready = environment_ready and dev_valid
+            if not dev_valid:
+                environment_issues.append(f"Development environment: {dev_message}")
+
+            scripts = (
+                layout["dev_venv"] / "Scripts"
+                if platform_key()[0] == "windows"
+                else layout["dev_venv"] / "bin"
+            )
+            for tool_name in ("ruff", "pytest", "pre-commit"):
+                tool_exists = tool_executable_path(scripts, tool_name).is_file()
+                environment_ready = environment_ready and tool_exists
+                if not tool_exists:
+                    environment_issues.append(
+                        f"Development tool ({tool_name}): missing"
+                    )
+
+    if not environment_ready:
+        if show_output:
+            experience.section("Checking QuantVex")
+            experience.status("QuantVex environment", "Needs attention", good=False)
+            experience.error(
+                "QuantVex isn't quite ready yet.",
+                next_step=(
+                    "Please run 'quantvex setup' to prepare the required "
+                    "environment, then verify again."
+                ),
+            )
+            if experience.developer_mode():
+                for detail in environment_issues:
+                    experience.diagnostic(detail)
+        return 1
+
     checks = [
-        ("Bundled Python runtime", base_python is not None),
+        ("Bundled Python runtime", True),
         ("uv setup tool", layout["uv"].is_file()),
         ("Application CLI", (layout["control_center"] / "cli.py").is_file()),
         (
@@ -500,42 +551,8 @@ def verify_application(layout: dict[str, Path], *, show_output: bool = True) -> 
             "Intent Advisor prompt receiver",
             (layout["root"] / "quantvex_mind" / "intent_advisor.py").is_file(),
         ),
+        ("QuantVex environment", True),
     ]
-    environment_issues: list[str] = []
-    if base_python is not None:
-        app_valid, app_message = environment_is_valid(
-            venv_python_path(layout["application_venv"]), base_python
-        )
-        if not app_valid:
-            environment_issues.append(f"Application environment: {app_message}")
-    else:
-        app_valid = False
-        environment_issues.append("Application environment: bundled Python unavailable")
-
-    environment_ready = app_valid
-    if layout["dev_root"].is_dir():
-        if base_python is not None:
-            dev_valid, dev_message = environment_is_valid(
-                venv_python_path(layout["dev_venv"]), base_python
-            )
-        else:
-            dev_valid, dev_message = False, "bundled Python unavailable"
-        environment_ready = environment_ready and dev_valid
-        if not dev_valid:
-            environment_issues.append(f"Development environment: {dev_message}")
-
-        scripts = (
-            layout["dev_venv"] / "Scripts"
-            if platform_key()[0] == "windows"
-            else layout["dev_venv"] / "bin"
-        )
-        for tool_name in ("ruff", "pytest", "pre-commit"):
-            tool_exists = tool_executable_path(scripts, tool_name).is_file()
-            environment_ready = environment_ready and tool_exists
-            if not tool_exists:
-                environment_issues.append(f"Development tool ({tool_name}): missing")
-
-    checks.append(("QuantVex environment", environment_ready))
     failed = [label for label, passed in checks if not passed]
     if show_output:
         experience.section("Checking QuantVex")
@@ -549,15 +566,13 @@ def verify_application(layout: dict[str, Path], *, show_output: bool = True) -> 
             experience.error(
                 "QuantVex isn't quite ready yet.",
                 next_step=(
-                    "Please run 'quantvex setup' to prepare the required "
-                    "environment, then verify again."
+                    "Please review the checks above and restore any missing "
+                    "QuantVex components."
                 ),
             )
             if experience.developer_mode():
                 for label in failed:
                     experience.diagnostic(f"Failed check: {label}")
-                for detail in environment_issues:
-                    experience.diagnostic(detail)
         return 1
     if show_output:
         experience.success("Great! All QuantVex checks passed.")

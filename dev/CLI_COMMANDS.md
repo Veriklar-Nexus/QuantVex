@@ -49,7 +49,7 @@ The permanent CLI remains after first-run setup launchers are removed.
 | `quantvex` | Show help | Prints available command help. It does not start QV. |
 | `quantvex setup` | Prepare QuantVex | Automatically detects `dev/`. Prepares the application environment and, when `dev/` exists, the isolated development environment/tools internally. Presents one unified setup flow; no developer-specific flag is required. |
 | `quantvex status` | Inspect readiness | Shows one unified QuantVex environment status. Includes development requirements in the readiness calculation only when `dev/` exists. Normal output hides internal paths. |
-| `quantvex verify` | Verify installation | Checks required runtime, uv, application components and all environment requirements applicable to this checkout. Development checks run only when `dev/` exists. Returns a success or not-ready exit status. |
+| `quantvex verify` | Verify installation | Checks environment readiness first. If the application environment (and development environment/tools when `dev/` exists) is not ready, stops immediately and asks the user to run `quantvex setup`. Only after environment readiness passes does it check the bundled runtime, uv, CLI and prompt receivers. |
 | `quantvex test` | Run development tests | Runs pytest using the isolated development environment against `dev/tests`; displays a concise test summary. |
 | `quantvex start` | Interact with the QuantVex Mind | Opens the interactive console connected to `quantvex_mind.quantvex.receive_prompt`. Enter a prompt at `You:`; use `/exit` or `/quit` whenever you're ready to finish. |
 
