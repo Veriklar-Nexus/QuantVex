@@ -2,7 +2,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -112,14 +112,20 @@ class QuantVexCliTests(unittest.TestCase):
             ),
             stderr="",
         )
-        with patch("cli.run", return_value=result), redirect_stdout(output):
+        errors = StringIO()
+        with (
+            patch("cli.run", return_value=result),
+            redirect_stdout(output),
+            redirect_stderr(errors),
+        ):
             exit_code = cli.run_tests(layout)
 
-        message = output.getvalue()
+        message = output.getvalue() + errors.getvalue()
         self.assertEqual(exit_code, 1)
         self.assertIn("17 passed, 1 failed", message)
         self.assertIn("test_cli.py::test_example", message)
         self.assertNotIn("test_quantvex.py::", message)
+        self.assertIn("What you can do:", message)
 
     def test_status_output_is_user_friendly_and_hides_system_paths(self) -> None:
         output = StringIO()
@@ -141,8 +147,9 @@ class QuantVexCliTests(unittest.TestCase):
         message = output.getvalue()
         self.assertIn("QuantVex status", message)
         self.assertIn("Application: Ready", message)
-        self.assertNotIn("Development environment", message)
-        self.assertNotIn("Development tools", message)
+        self.assertIn("Development environment: Setup required", message)
+        self.assertIn("Development tool (ruff): Available", message)
+        self.assertIn("Development tool (pre-commit): Missing", message)
         self.assertNotIn(str(PROJECT_ROOT), message)
         self.assertNotIn("\\app", message)
 

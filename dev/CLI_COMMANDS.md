@@ -48,8 +48,8 @@ The permanent CLI remains after first-run setup launchers are removed.
 |---|---|---|
 | `quantvex` | Show help | Prints available command help. It does not start QV. |
 | `quantvex setup` | Prepare environments | Creates/verifies the application environment and, in a development checkout, prepares the isolated development environment and development tools. |
-| `quantvex status` | Inspect readiness | Shows whether the application environment, development environment (when present), and development tools are ready. |
-| `quantvex verify` | Verify installation | Checks required runtime, uv, application environment, and development environment/tools when the development tree is present. Returns a success or not-ready exit status. |
+| `quantvex status` | Inspect readiness | Shows application readiness and, when the development tree exists, development-environment and development-tool readiness. Normal output hides internal paths. |
+| `quantvex verify` | Verify installation | Checks required runtime, uv, application components and environment; also checks the development environment and its ruff, pytest and pre-commit tools when the development tree is present. Returns a success or not-ready exit status. |
 | `quantvex test` | Run development tests | Runs pytest using the isolated development environment against `dev/tests`; displays a concise test summary. |
 | `quantvex start` | Start QuantVex console | Opens an interactive console connected to `quantvex_mind.quantvex.receive_prompt`. Enter a prompt at `You:`; use `/exit` or `/quit` to close. |
 
@@ -57,7 +57,16 @@ The permanent CLI remains after first-run setup launchers are removed.
 
 The console and prompt-receiver connection are implemented and tested, but the current QuantVex receiver forwards the original prompt to the Intent Advisor, which responds with `I will guide you`. Model/provider connectivity, intelligent intent understanding, specialist delegation, and full agent reasoning are not yet implemented. Do not describe `quantvex start` as a fully intelligent AI assistant in release documentation until those capabilities exist and are verified.
 
-## 4. Verification record
+## 4. CLI presentation and diagnostics
+
+QuantVex uses a shared `application/control_center/cli_experience.py` presentation layer for consistent progress, success, warning, error and status messages. The tone remains human and respectful at every severity; critical failures are more direct and safety-focused.
+
+- Default output is concise and user-facing; internal paths are hidden.
+- Set `QUANTVEX_CLI_VERBOSE=1` to show additional diagnostic details. The communication tone remains unchanged.
+- Errors are written to standard error and include a relevant next step when one is known.
+- Progress percentages are not shown unless the operation can report a real measurable percentage.
+
+## 5. Verification record
 
 The following commands and behaviors have been exercised in the Windows Development/Testing workflow:
 
@@ -73,7 +82,7 @@ The following commands and behaviors have been exercised in the Windows Developm
 
 **Platform scope:** The current bundled runtime is Windows. Linux/macOS launcher and runtime-layout handling exist in source, but matching bundled runtimes and platform-specific dependencies are not currently included and those platforms are not verified for setup completion.
 
-## 5. Development checks (maintainer commands)
+## 6. Development checks (maintainer commands)
 
 These are project-development checks, not end-user product commands. Run from the project root in the prepared Development checkout:
 
@@ -91,14 +100,17 @@ These are project-development checks, not end-user product commands. Run from th
 git diff --check
 ```
 
-The current working-copy verification after the QV-only cleanup was:
+The CLI Experience implementation was verified on Windows on 2026-12-06:
 
-- Ruff lint: passed.
-- Ruff format check: passed.
-- Pytest: **17 passed, 3 subtests passed; no skipped tests**.
-- `git diff --check`: passed.
+- `quantvex status`: passed; displayed application and development readiness without exposing internal paths.
+- `quantvex verify`: passed; verified bundled runtime, uv, application components/environments, and development tools.
+- Pytest: **23 passed, 3 subtests passed**.
+- Ruff lint: passed for `application/control_center` and `dev/tests/test_cli.py`.
+- Ruff format check: passed for `application/control_center` and `dev/tests/test_cli.py`.
 
-## 6. Release-documentation checklist
+The remaining import-order issue in `dev/tests/test_quantvex.py` was corrected with Ruff's import sorter. The complete scoped development checks now pass across `application/control_center`, `quantvex_mind`, and all `dev/tests`.
+
+## 7. Release-documentation checklist
 
 Before turning this reference into user documentation:
 
