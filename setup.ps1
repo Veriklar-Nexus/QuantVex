@@ -9,8 +9,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot "README.md")) -or
 & $Launcher setup
 $SetupResult = $LASTEXITCODE
 
-# Keep source-controlled launchers in a Git checkout; remove ZIP bootstrap files.
-if ($SetupResult -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $ProjectRoot ".git"))) {
+# Keep launchers only in the explicitly marked local developer workspace.
+$DevelopmentMarker = Join-Path $ProjectRoot ".git\quantvex-development"
+if ($SetupResult -eq 0 -and -not (Test-Path -LiteralPath $DevelopmentMarker)) {
     foreach ($Name in @("setup", "setup.cmd", "setup.ps1")) {
         $Path = Join-Path $ProjectRoot $Name
         if (Test-Path -LiteralPath $Path) {

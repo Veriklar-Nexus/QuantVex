@@ -349,7 +349,14 @@ def cleanup_first_run_launchers(layout: dict[str, Path]) -> None:
     files are eligible for removal; user data and application files are untouched.
     """
     root = layout["root"]
-    if (root / ".git").exists():
+    # This marker lives inside the local Git metadata, never in a source archive
+    # or ordinary clone. Only explicitly designated developer workspaces keep
+    # the bootstrap launchers.
+    git_metadata = root / ".git"
+    development_marker = layout.get(
+        "development_marker", git_metadata / "quantvex-development"
+    )
+    if git_metadata.is_dir() and development_marker.is_file():
         return
 
     for name in ("setup", "setup.cmd", "setup.ps1"):

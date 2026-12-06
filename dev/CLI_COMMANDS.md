@@ -18,13 +18,13 @@ PowerShell can resolve `setup` to another command (for example, Pester). Use `.\
 
 ### First-run cleanup behavior
 
-After setup and verification succeed, QuantVex removes these root-level bootstrap launchers from an extracted ZIP installation:
+After setup and verification succeed, QuantVex removes these root-level bootstrap launchers from an installed package:
 
 - `setup`
 - `setup.cmd`
 - `setup.ps1`
 
-The permanent CLI under `application/control_center/` remains. The CLI performs cleanup after successful verification; each platform bootstrap launcher also performs post-success cleanup as a fallback when it was the active launcher. If setup or verification fails, all remaining launchers are retained for recovery. A Git working copy (identified by its root `.git` entry) always retains its launchers so development workflows are not damaged. Cleanup is restricted to these three known root-level files and never targets user data.
+The permanent CLI under `application/control_center/` remains. The CLI and platform launchers preserve bootstrap files only when the local Git metadata contains the explicit `.git/quantvex-development` marker. This marker is local to the designated development workspace and is not committed or included in source archives; ordinary Git clones and ZIP installations therefore clean up after successful verification. If setup or verification fails, launchers remain available for recovery. Cleanup is restricted to these three known root-level files and never targets user data.
 
 ## 2. Permanent CLI launcher
 
@@ -78,7 +78,7 @@ The following commands and behaviors have been exercised in the Windows Developm
 | `quantvex test` | Passed in Development and in the fresh Testing copy. The current Development suite result after removing deferred database code: **17 passed, 3 subtests passed**. |
 | `quantvex start` | Interactive session tested: prompt accepted, QV returned `hi`, and `/exit` closed the session. |
 | Bare `quantvex` | Help behavior is implemented; it does not start QV. |
-| First-run launcher cleanup | Unit tests cover ZIP cleanup, Git-checkout preservation, and retention after failed verification. CLI and platform launchers perform cleanup only after successful verification. Fresh-ZIP end-to-end deletion remains a release-test item. |
+| First-run launcher cleanup | Unit tests cover package cleanup even with ordinary Git metadata, preservation only with the explicit local development marker, and retention after failed verification. CLI and platform launchers share the same marker path. Fresh-ZIP end-to-end deletion remains a release-test item. |
 
 **Platform scope:** The current bundled runtime is Windows. Linux/macOS launcher and runtime-layout handling exist in source, but matching bundled runtimes and platform-specific dependencies are not currently included and those platforms are not verified for setup completion.
 

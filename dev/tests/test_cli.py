@@ -270,10 +270,12 @@ class QuantVexCliTests(unittest.TestCase):
             self.assertTrue((root / "README.md").is_file())
             self.assertEqual((root / "data" / "user.txt").read_text(), "preserve")
 
-    def test_git_checkout_keeps_setup_launchers(self) -> None:
+    def test_explicit_local_development_marker_keeps_setup_launchers(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / ".git").mkdir()
+            marker = root / ".git" / "quantvex-development"
+            marker.parent.mkdir()
+            marker.write_text("development checkout", encoding="utf-8")
             layout = {"root": root}
             for name in ("setup", "setup.cmd", "setup.ps1"):
                 (root / name).write_text("bootstrap", encoding="utf-8")
@@ -283,6 +285,23 @@ class QuantVexCliTests(unittest.TestCase):
             self.assertTrue(
                 all(
                     (root / name).is_file()
+                    for name in ("setup", "setup.cmd", "setup.ps1")
+                )
+            )
+
+    def test_git_metadata_without_marker_does_not_preserve_launchers(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / ".git").mkdir()
+            layout = {"root": root}
+            for name in ("setup", "setup.cmd", "setup.ps1"):
+                (root / name).write_text("bootstrap", encoding="utf-8")
+
+            cli.cleanup_first_run_launchers(layout)
+
+            self.assertFalse(
+                any(
+                    (root / name).exists()
                     for name in ("setup", "setup.cmd", "setup.ps1")
                 )
             )
