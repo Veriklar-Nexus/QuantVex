@@ -1,7 +1,12 @@
+import sys
 import unittest
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+CONTROL_CENTER = PROJECT_ROOT / "application" / "control_center"
+sys.path.insert(0, str(CONTROL_CENTER))
+
+import cli  # noqa: E402
 
 
 class QuantVexSetupLauncherTests(unittest.TestCase):
@@ -15,11 +20,15 @@ class QuantVexSetupLauncherTests(unittest.TestCase):
         powershell_launcher = (PROJECT_ROOT / "setup.ps1").read_text(encoding="utf-8")
         self.assertIn("application\\control_center\\quantvex.cmd", command_launcher)
         self.assertIn("& $Launcher setup", powershell_launcher)
+        self.assertIn(".git\\quantvex-development", command_launcher)
+        self.assertIn(".git\\quantvex-development", powershell_launcher)
 
-    def test_setup_launchers_are_preserved_by_cli_design(self) -> None:
-        from application.control_center import cli
+    def test_cli_cleanup_uses_explicit_local_development_marker(self) -> None:
+        import inspect
 
-        self.assertFalse(hasattr(cli, "remove_first_run_launchers"))
+        source = inspect.getsource(cli.cleanup_first_run_launchers)
+        self.assertIn("quantvex-development", source)
+        self.assertIn("git_metadata.is_dir()", source)
 
     def test_python_bytecode_is_disabled_by_project_launchers(self) -> None:
         command_launcher = (
@@ -33,6 +42,7 @@ class QuantVexSetupLauncherTests(unittest.TestCase):
         launcher = (PROJECT_ROOT / "setup").read_text(encoding="utf-8")
         self.assertIn('PROJECT_ROOT="$(CDPATH= cd --', launcher)
         self.assertIn('"$PYTHON" "$CLI" setup', launcher)
+        self.assertIn(".git/quantvex-development", launcher)
         self.assertNotIn("sudo ", launcher)
 
 
