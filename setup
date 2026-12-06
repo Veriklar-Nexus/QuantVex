@@ -46,3 +46,11 @@ if [ -z "$PYTHON" ]; then
 fi
 
 "$PYTHON" "$CLI" setup
+SETUP_RESULT=$?
+
+# Keep source-controlled launchers in a Git checkout; remove ZIP bootstrap files.
+if [ "$SETUP_RESULT" -eq 0 ] && [ ! -e "$PROJECT_ROOT/.git" ]; then
+    rm -f "$PROJECT_ROOT/setup" "$PROJECT_ROOT/setup.cmd" "$PROJECT_ROOT/setup.ps1"
+fi
+
+exit "$SETUP_RESULT"

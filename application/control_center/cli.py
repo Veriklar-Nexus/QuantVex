@@ -341,6 +341,30 @@ def ensure_layout_directories(
         directory.mkdir(parents=True, exist_ok=True)
 
 
+def cleanup_first_run_launchers(layout: dict[str, Path]) -> None:
+    """Remove ZIP-package bootstrap launchers after successful setup only.
+
+    Keep launchers in a Git working tree so developers can continue using the
+    repository's setup entry points. Only the three known root-level bootstrap
+    files are eligible for removal; user data and application files are untouched.
+    """
+    root = layout["root"]
+    if (root / ".git").exists():
+        return
+
+    for name in ("setup", "setup.cmd", "setup.ps1"):
+        launcher = root / name
+        try:
+            if launcher.is_file() or launcher.is_symlink():
+                launcher.unlink()
+        except OSError as exc:
+            experience.warning(
+                f"QuantVex is ready, but '{name}' couldn't be removed.",
+                next_step="You can remove this setup shortcut manually.",
+            )
+            experience.diagnostic(f"Launcher cleanup failed: {exc}")
+
+
 def setup(layout: dict[str, Path]) -> int:
     """Prepare every environment applicable to this checkout in one flow."""
     development = layout["dev_root"].is_dir()
@@ -441,6 +465,9 @@ def setup(layout: dict[str, Path]) -> int:
             "to see which check needs attention."
         )
 
+    # Bootstrap launchers are disposable only in extracted ZIP installations.
+    # Keep them in Git checkouts and retain them whenever setup/verification fails.
+    cleanup_first_run_launchers(layout)
     experience.success("All verification checks passed.")
     experience.section("You're all set!")
     experience.message("QuantVex is ready to use.")

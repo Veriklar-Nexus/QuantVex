@@ -18,13 +18,13 @@ PowerShell can resolve `setup` to another command (for example, Pester). Use `.\
 
 ### First-run cleanup behavior
 
-After setup has completed successfully, the setup process removes these root-level bootstrap launchers:
+After setup and verification succeed, QuantVex removes these root-level bootstrap launchers from an extracted ZIP installation:
 
 - `setup`
 - `setup.cmd`
 - `setup.ps1`
 
-Cleanup occurs only after the application environment has been created and verified, development setup (when applicable) has completed, and the runtime registry has been written. If setup fails before successful completion, the launchers are retained so the user can retry. This cleanup behavior is implemented in the current Development working copy and must be re-verified in the release test cycle.
+The permanent CLI under `application/control_center/` remains. The CLI performs cleanup after successful verification; each platform bootstrap launcher also performs post-success cleanup as a fallback when it was the active launcher. If setup or verification fails, all remaining launchers are retained for recovery. A Git working copy (identified by its root `.git` entry) always retains its launchers so development workflows are not damaged. Cleanup is restricted to these three known root-level files and never targets user data.
 
 ## 2. Permanent CLI launcher
 
@@ -68,7 +68,7 @@ QuantVex uses a shared `application/control_center/cli_experience.py` presentati
 
 ## 5. Verification record
 
-The following commands and behaviors have been exercised in the Windows Development/Testing workflow:
+The following commands and behaviors have been exercised in the Windows Development/Testing workflow. The latest full suite result is **32 passed, 3 subtests passed**; Ruff lint, Ruff format check, and `git diff --check` pass:
 
 | Command / check | Verification recorded |
 |---|---|
@@ -78,7 +78,7 @@ The following commands and behaviors have been exercised in the Windows Developm
 | `quantvex test` | Passed in Development and in the fresh Testing copy. The current Development suite result after removing deferred database code: **17 passed, 3 subtests passed**. |
 | `quantvex start` | Interactive session tested: prompt accepted, QV returned `hi`, and `/exit` closed the session. |
 | Bare `quantvex` | Help behavior is implemented; it does not start QV. |
-| First-run launcher cleanup | Cleanup function is covered by a test confirming all three root launcher files are removed. End-to-end first-run deletion has not yet been re-run in a disposable fresh installation after this latest change. |
+| First-run launcher cleanup | Unit tests cover ZIP cleanup, Git-checkout preservation, and retention after failed verification. CLI and platform launchers perform cleanup only after successful verification. Fresh-ZIP end-to-end deletion remains a release-test item. |
 
 **Platform scope:** The current bundled runtime is Windows. Linux/macOS launcher and runtime-layout handling exist in source, but matching bundled runtimes and platform-specific dependencies are not currently included and those platforms are not verified for setup completion.
 

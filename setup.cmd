@@ -15,7 +15,15 @@ goto :relocate
 
 :project_root
 call "%QV_LAUNCHER%" setup
-exit /b %ERRORLEVEL%
+set "QV_SETUP_RESULT=%ERRORLEVEL%"
+if not "%QV_SETUP_RESULT%"=="0" exit /b %QV_SETUP_RESULT%
+
+rem Keep source-controlled launchers in a Git checkout; remove ZIP bootstrap files.
+if exist "%QV_SOURCE%.git" exit /b 0
+for %%F in (setup setup.cmd setup.ps1) do (
+  if exist "%QV_SOURCE%%%F" del /F /Q "%QV_SOURCE%%%F" >nul 2>&1
+)
+exit /b 0
 
 :relocate
 set "QV_LAUNCHER=%QV_TARGET%\application\control_center\quantvex.cmd"

@@ -253,6 +253,83 @@ class QuantVexCliTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             cli.main(["setup", "--development"])
 
+    def test_zip_install_cleanup_removes_only_known_setup_launchers(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = {"root": root}
+            launchers = ("setup", "setup.cmd", "setup.ps1")
+            for name in launchers:
+                (root / name).write_text("bootstrap", encoding="utf-8")
+            (root / "README.md").write_text("user/project file", encoding="utf-8")
+            (root / "data").mkdir()
+            (root / "data" / "user.txt").write_text("preserve", encoding="utf-8")
+
+            cli.cleanup_first_run_launchers(layout)
+
+            self.assertFalse(any((root / name).exists() for name in launchers))
+            self.assertTrue((root / "README.md").is_file())
+            self.assertEqual((root / "data" / "user.txt").read_text(), "preserve")
+
+    def test_git_checkout_keeps_setup_launchers(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / ".git").mkdir()
+            layout = {"root": root}
+            for name in ("setup", "setup.cmd", "setup.ps1"):
+                (root / name).write_text("bootstrap", encoding="utf-8")
+
+            cli.cleanup_first_run_launchers(layout)
+
+            self.assertTrue(
+                all(
+                    (root / name).is_file()
+                    for name in ("setup", "setup.cmd", "setup.ps1")
+                )
+            )
+
+    def test_failed_setup_verification_keeps_bootstrap_launchers(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dev = root / "dev"
+            dev.mkdir()
+            (dev / "requirements-dev.lock").touch()
+            layout = {
+                "root": root,
+                "dev_root": dev,
+                "dev_venv": dev / ".venv",
+                "application_venv": root / "application" / ".venv",
+                "python_root": root / "application" / "environment" / "python",
+                "uv": root / "application" / "environment" / "tools" / "uv" / "uv.exe",
+                "registration": root / "data" / "registration",
+                "runtimes_registry": root / "data" / "registration" / "runtimes.json",
+                "application": root / "application",
+                "environment": root / "application" / "environment",
+            }
+            layout["uv"].parent.mkdir(parents=True)
+            layout["uv"].touch()
+            for name in ("setup", "setup.cmd", "setup.ps1"):
+                (root / name).write_text("bootstrap", encoding="utf-8")
+            completed = subprocess.CompletedProcess([], 0, stdout="", stderr="")
+            with (
+                patch("cli.ensure_layout_directories"),
+                patch("cli.discover_base_python", return_value=root / "python.exe"),
+                patch("cli.python_details", return_value={"version": "3.14.10"}),
+                patch("cli.ensure_environment"),
+                patch("cli.run", return_value=completed),
+                patch("cli.write_runtime_registry"),
+                patch("cli.verify_application", return_value=1),
+                redirect_stdout(StringIO()),
+                self.assertRaises(RuntimeError),
+            ):
+                cli.setup(layout)
+
+            self.assertTrue(
+                all(
+                    (root / name).is_file()
+                    for name in ("setup", "setup.cmd", "setup.ps1")
+                )
+            )
+
     def test_cli_success_and_status_use_unicode_indicators(self) -> None:
         output = StringIO()
         with redirect_stdout(output):
