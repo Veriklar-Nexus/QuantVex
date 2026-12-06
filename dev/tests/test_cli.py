@@ -134,6 +134,18 @@ class QuantVexCliTests(unittest.TestCase):
         errors = StringIO()
         with (
             patch("cli.run", return_value=result),
+            patch(
+                "cli.inspect",
+                return_value={
+                    "application_environment": {"valid": True},
+                    "development_environment": {"valid": True},
+                    "development_tools": {
+                        "ruff": True,
+                        "pytest": True,
+                        "pre-commit": True,
+                    },
+                },
+            ),
             redirect_stdout(output),
             redirect_stderr(errors),
         ):
@@ -231,7 +243,7 @@ class QuantVexCliTests(unittest.TestCase):
 
         message = output.getvalue()
         self.assertIn("QuantVex status", message)
-        self.assertIn("QuantVex environment: Setup required", message)
+        self.assertIn("QuantVex environment: Needs attention", message)
         self.assertNotIn("Application:", message)
         self.assertNotIn("Development tool", message)
         self.assertNotIn(str(PROJECT_ROOT), message)

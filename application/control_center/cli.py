@@ -221,25 +221,44 @@ def inspect(layout: dict[str, Path]) -> dict[str, Any]:
 def print_status(report: dict[str, Any]) -> None:
     """Show concise readiness information without exposing internal paths."""
     experience.section("QuantVex status")
-    application = report.get("application_environment") or {}
-    development = report.get("development_environment")
-    tools = report.get("development_tools") or {}
-    ready = bool(application.get("valid"))
-    if development is not None:
-        ready = ready and bool(development.get("valid")) and all(tools.values())
-    experience.status(
-        "QuantVex environment",
-        "Ready" if ready else "Setup required",
-        good=ready,
-    )
-    if not ready:
-        experience.message("  Please run 'quantvex setup' to get everything ready.")
+    ready = environment_ready_from_report(report)
+    if ready:
+        experience.status("QuantVex environment", "Ready", good=True)
+    else:
+        report_environment_not_ready()
     if experience.developer_mode():
         experience.diagnostic(f"Project root: {report.get('root', 'unknown')}")
         for key in ("application_environment", "development_environment"):
             details = report.get(key) or {}
             if details.get("path"):
                 experience.diagnostic(f"{key} path: {details['path']}")
+
+
+def environment_ready_from_report(report: dict[str, Any]) -> bool:
+    """Return whether every environment requirement for this checkout is ready."""
+    application = report.get("application_environment") or {}
+    development = report.get("development_environment")
+    tools = report.get("development_tools") or {}
+    ready = bool(application.get("valid"))
+    if development is not None:
+        ready = (
+            ready
+            and bool(development.get("valid"))
+            and all(tools.get(name, False) for name in ("ruff", "pytest", "pre-commit"))
+        )
+    return ready
+
+
+def report_environment_not_ready() -> None:
+    """Use the same concise recovery message across all CLI commands."""
+    experience.status("QuantVex environment", "Needs attention", good=False)
+    experience.error(
+        "QuantVex isn't quite ready yet.",
+        next_step=(
+            "Please run 'quantvex setup' to prepare the required "
+            "environment, then verify again."
+        ),
+    )
 
 
 def ensure_environment(uv_path: Path, base_python: Path, target: Path) -> None:
@@ -526,14 +545,7 @@ def verify_application(layout: dict[str, Path], *, show_output: bool = True) -> 
     if not environment_ready:
         if show_output:
             experience.section("Checking QuantVex")
-            experience.status("QuantVex environment", "Needs attention", good=False)
-            experience.error(
-                "QuantVex isn't quite ready yet.",
-                next_step=(
-                    "Please run 'quantvex setup' to prepare the required "
-                    "environment, then verify again."
-                ),
-            )
+            report_environment_not_ready()
             if experience.developer_mode():
                 for detail in environment_issues:
                     experience.diagnostic(detail)
@@ -588,17 +600,12 @@ def run_tests(layout: dict[str, Path]) -> int:
         )
         return 2
 
-    dev_python = venv_python_path(layout["dev_venv"])
-    pytest = tool_executable_path(
-        layout["dev_venv"] / ("Scripts" if platform_key()[0] == "windows" else "bin"),
-        "pytest",
-    )
-    if not dev_python.is_file() or not pytest.is_file():
-        experience.error(
-            "The development environment is not ready yet.",
-            next_step=("Please run 'quantvex setup', then try the test command again."),
-        )
+    if not environment_ready_from_report(inspect(layout)):
+        experience.section("Checking QuantVex")
+        report_environment_not_ready()
         return 2
+
+    dev_python = venv_python_path(layout["dev_venv"])
 
     experience.section("Running QuantVex development tests")
     result = run(
@@ -654,11 +661,9 @@ def run_tests(layout: dict[str, Path]) -> int:
 
 def start_quantvex(layout: dict[str, Path]) -> int:
     """Start the interactive console connected to the QuantVex prompt receiver."""
-    if not layout["application_venv"].is_dir():
-        experience.error(
-            "QuantVex hasn't been set up yet.",
-            next_step="Run 'quantvex setup' before starting a session.",
-        )
+    if not environment_ready_from_report(inspect(layout)):
+        experience.section("Checking QuantVex")
+        report_environment_not_ready()
         return 2
 
     root = str(layout["root"])
