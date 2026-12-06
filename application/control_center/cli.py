@@ -81,7 +81,9 @@ def resolve_layout() -> dict[str, Path]:
     uv_name = "uv.exe" if platform_key()[0] == "windows" else "uv"
     uv_path = find_child(find_child(tools_root, "uv"), uv_name)
 
-    data_root = root / "data"
+    data_root = find_child(root, "data")
+    if not data_root.is_dir():
+        data_root = root / "data"
     registration = find_child(data_root, "registration")
 
     dev_root = find_child(root, "dev")
@@ -95,6 +97,7 @@ def resolve_layout() -> dict[str, Path]:
         "application_venv": find_child(environment, ".venv"),
         "dev_root": dev_root,
         "dev_venv": find_child(dev_root, ".venv"),
+        "data_root": data_root,
         "registration": registration,
         "runtimes_registry": find_child(registration, "runtimes.json"),
     }
@@ -674,6 +677,9 @@ def start_quantvex(layout: dict[str, Path]) -> int:
         )
         return 1
 
+    from update.updater import check_for_update
+
+    check_for_update(layout)
     experience.section("QuantVex Mind")
     experience.message("Great! You are connected to the QuantVex Mind.")
     experience.message("Type /exit or /quit whenever you are ready to finish.\n")
@@ -697,15 +703,26 @@ def start_quantvex(layout: dict[str, Path]) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="quantvex",
-        description="Set up, check, or start QuantVex.",
+        description="Set up, check, start, or update QuantVex.",
     )
     parser.add_argument(
         "command",
         nargs="?",
-        choices=("setup", "status", "verify", "test", "start"),
-        help="setup, inspect status, verify readiness, run tests, or start QuantVex",
+        choices=("setup", "status", "verify", "test", "start", "update"),
+        help=(
+            "setup, inspect status, verify readiness, run tests, start, "
+            "or update QuantVex"
+        ),
+    )
+    parser.add_argument(
+        "--main",
+        action="store_true",
+        dest="update_main",
+        help="update from the GitHub main branch (requires dev/)",
     )
     args = parser.parse_args(argv)
+    if args.update_main and args.command != "update":
+        parser.error("--main can only be used with quantvex update.")
     layout = resolve_layout()
 
     if args.command == "setup":
@@ -721,6 +738,10 @@ def main(argv: list[str] | None = None) -> int:
                 exc=sys.exc_info()[1],
             )
             return 1
+    if args.command == "update":
+        from update.updater import main as run_update
+
+        return run_update(layout, development=args.update_main)
     if args.command == "test":
         return run_tests(layout)
     if args.command == "start":

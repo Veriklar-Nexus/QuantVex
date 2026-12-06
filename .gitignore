@@ -8,6 +8,9 @@
 !.gitattributes
 !dev/.pre-commit-config.yaml
 
+# Personal editor configuration (Zed)
+.zed/
+
 
 # ============================================================
 # PRIVATE WORKING DOCUMENTS

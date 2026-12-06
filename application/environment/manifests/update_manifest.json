@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "manifest_type": "quantvex-update-policy",
+  "release_version": "v_0.01",
+  "managed_roots": [
+    "application",
+    "dev",
+    "quantvex_mind",
+    "README.md",
+    "SECURITY.md",
+    ".gitattributes",
+    ".gitignore",
+    "setup",
+    "setup.cmd",
+    "setup.ps1"
+  ],
+  "exclude_paths": [
+    "data",
+    ".git",
+    "**/.venv",
+    "dev/tmp",
+    "dev/tools",
+    "dev/.local_todo.md",
+    "application/environment/temp",
+    "application/environment/packages/cache",
+    "application/environment/packages/downloads",
+    "application/environment/python/.temp",
+    "**/__pycache__",
+    "**/.pytest_cache",
+    "**/.ruff_cache",
+    "*.pyc",
+    "*.pyo",
+    "QuantVex_Vision.md",
+    "QuantVex_Development.md"
+  ],
+  "runtime": {
+    "python_version": "3.14.10",
+    "python_path": "application/environment/python/cpython-3.14.10-windows-x86_64-none"
+  },
+  "dependencies": {
+    "application_lock": "application/environment/manifests/application-requirements.lock",
+    "development_lock": "dev/requirements-dev.lock"
+  },
+  "tools": {
+    "uv_path": "application/environment/tools/uv/uv.exe",
+    "uv_version": "uv 0.13.12"
+  }
+}

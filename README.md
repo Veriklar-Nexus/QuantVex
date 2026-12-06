@@ -53,4 +53,8 @@ QuantVex is actively being developed. Interfaces, architecture, and implementati
 - `quantvex status` — inspect environment readiness.
 - `quantvex verify` — verify the managed environments and development tools.
 - `quantvex test` — run the development test suite in the isolated development environment.
-- `quantvex start` — open an interactive console connected to QV. The current QV receiver is a verified placeholder and responds with `hi`; model connectivity and agent reasoning are not implemented yet. Type `/exit` or `/quit` to close the session.
+- `quantvex start` — check for a newer official release (notify only; never auto-install), then open an interactive console connected to QV. The current QV receiver is a verified placeholder; model connectivity and agent reasoning are not implemented yet. Type `/exit` or `/quit` to close the session.
+- `quantvex update` — update from the latest official GitHub Release.
+- `quantvex update --main` — update from GitHub `main`; available only when the project contains `dev/`.
+
+Both update commands create and verify a pre-update backup under `data/backup/` before changing release-controlled files. The update manifest protects `data/`, Git metadata, local virtual environments, development tools, caches, and other explicitly excluded local content. The updater reconciles application and development dependencies against the exact lock files included in the selected source.

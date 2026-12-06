@@ -51,7 +51,9 @@ The permanent CLI remains after first-run setup launchers are removed.
 | `quantvex status` | Inspect readiness | Uses the same environment readiness calculation and recovery message as `verify`, `test`, and `start`. Includes development requirements only when `dev/` exists. Normal output hides internal paths. |
 | `quantvex verify` | Verify installation | Checks environment readiness first. If the application environment (and development environment/tools when `dev/` exists) is not ready, stops immediately and asks the user to run `quantvex setup`. Only after environment readiness passes does it check the bundled runtime, uv, CLI and prompt receivers. |
 | `quantvex test` | Run development tests | Checks the same complete environment readiness gate first; if anything required is missing, displays the shared recovery message. Otherwise runs pytest using the isolated development environment against `dev/tests`. |
-| `quantvex start` | Interact with the QuantVex Mind | Checks the same complete environment readiness gate first; if anything required is missing, displays the shared recovery message. Otherwise opens the interactive console connected to `quantvex_mind.quantvex.receive_prompt`. |
+| `quantvex start` | Interact with the QuantVex Mind | Checks the same complete environment readiness gate first; if anything required is missing, displays the shared recovery message. Checks GitHub Releases for a newer official release and notifies without installing; then opens the interactive console connected to `quantvex_mind.quantvex.receive_prompt`. |
+| `quantvex update` | Update from production release | Downloads the latest official GitHub Release, validates its manifest and file inventory, creates a verified backup under `data/backup/`, applies release-controlled files, and reconciles the exact Python/dependency/tool requirements. `data/` is excluded. |
+| `quantvex update --main` | Update development checkout | Uses the GitHub `main` branch instead of an official release. Available only when `dev/` exists. Uses the same manifest, backup, protected-path and reconciliation workflow. |
 
 ### Current QV response limitation
 
@@ -68,7 +70,7 @@ QuantVex uses a shared `application/control_center/cli_experience.py` presentati
 
 ## 5. Verification record
 
-The following commands and behaviors have been exercised in the Windows Development/Testing workflow. The latest full suite result is **32 passed, 3 subtests passed**; Ruff lint, Ruff format check, and `git diff --check` pass:
+The following commands and behaviors have been exercised in the Windows Development/Testing workflow. The latest full suite result is **47 passed, 3 subtests passed**; Ruff lint, Ruff format check, and `git diff --check` pass:
 
 | Command / check | Verification recorded |
 |---|---|
