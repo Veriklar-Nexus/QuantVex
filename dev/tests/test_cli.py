@@ -185,8 +185,12 @@ class QuantVexCliTests(unittest.TestCase):
 
             self.assertEqual(result, 1)
             message = output.getvalue()
-            self.assertIn("QuantVex environment: Needs attention", message)
-            self.assertIn("Please run 'quantvex setup'", message)
+            self.assertEqual(
+                message.strip(),
+                "! QuantVex environment is not ready.\n"
+                "  What you can do: Please run 'quantvex setup' to prepare the "
+                "required environment, then try again.",
+            )
             self.assertNotIn("Bundled Python runtime:", message)
             self.assertNotIn("Application CLI:", message)
             self.assertNotIn("prompt receiver:", message)
@@ -238,12 +242,17 @@ class QuantVexCliTests(unittest.TestCase):
             },
             "development_tools": {"ruff": True, "pytest": True, "pre-commit": False},
         }
-        with redirect_stdout(output):
+        with redirect_stdout(output), redirect_stderr(output):
             cli.print_status(report)
 
         message = output.getvalue()
-        self.assertIn("QuantVex status", message)
-        self.assertIn("QuantVex environment: Needs attention", message)
+        self.assertEqual(
+            message.strip(),
+            "! QuantVex environment is not ready.\n"
+            "  What you can do: Please run 'quantvex setup' to prepare the "
+            "required environment, then try again.",
+        )
+        self.assertNotIn("QuantVex status", message)
         self.assertNotIn("Application:", message)
         self.assertNotIn("Development tool", message)
         self.assertNotIn(str(PROJECT_ROOT), message)

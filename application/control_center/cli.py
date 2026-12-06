@@ -220,7 +220,6 @@ def inspect(layout: dict[str, Path]) -> dict[str, Any]:
 
 def print_status(report: dict[str, Any]) -> None:
     """Show concise readiness information without exposing internal paths."""
-    experience.section("QuantVex status")
     ready = environment_ready_from_report(report)
     if ready:
         experience.status("QuantVex environment", "Ready", good=True)
@@ -250,20 +249,18 @@ def environment_ready_from_report(report: dict[str, Any]) -> bool:
 
 
 def report_environment_not_ready() -> None:
-    """Use the same concise recovery message across all CLI commands."""
-    experience.status("QuantVex environment", "Needs attention", good=False)
-    experience.error(
-        "QuantVex isn't quite ready yet.",
-        next_step=(
-            "Please run 'quantvex setup' to prepare the required "
-            "environment, then verify again."
-        ),
+    """Print the canonical recovery message for every CLI command."""
+    experience.warning("QuantVex environment is not ready.")
+    experience.message(
+        "  What you can do: Please run 'quantvex setup' to prepare the "
+        "required environment, then try again.",
+        stream=sys.stderr,
     )
 
 
 def ensure_environment(uv_path: Path, base_python: Path, target: Path) -> None:
     venv_python = venv_python_path(target)
-    valid, message = environment_is_valid(venv_python, base_python)
+    valid, _message = environment_is_valid(venv_python, base_python)
     if valid:
         return
     if target.exists() and not venv_python.exists():
@@ -281,7 +278,7 @@ def ensure_environment(uv_path: Path, base_python: Path, target: Path) -> None:
         raise RuntimeError(
             "The environment could not be prepared. Please try setup again."
         )
-    valid, message = environment_is_valid(venv_python, base_python)
+    valid, _message = environment_is_valid(venv_python, base_python)
     if not valid:
         raise RuntimeError("The environment could not be verified after setup.")
 
@@ -544,7 +541,6 @@ def verify_application(layout: dict[str, Path], *, show_output: bool = True) -> 
 
     if not environment_ready:
         if show_output:
-            experience.section("Checking QuantVex")
             report_environment_not_ready()
             if experience.developer_mode():
                 for detail in environment_issues:
@@ -601,7 +597,6 @@ def run_tests(layout: dict[str, Path]) -> int:
         return 2
 
     if not environment_ready_from_report(inspect(layout)):
-        experience.section("Checking QuantVex")
         report_environment_not_ready()
         return 2
 
@@ -662,7 +657,6 @@ def run_tests(layout: dict[str, Path]) -> int:
 def start_quantvex(layout: dict[str, Path]) -> int:
     """Start the interactive console connected to the QuantVex prompt receiver."""
     if not environment_ready_from_report(inspect(layout)):
-        experience.section("Checking QuantVex")
         report_environment_not_ready()
         return 2
 
