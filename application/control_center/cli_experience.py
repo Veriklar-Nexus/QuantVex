@@ -19,7 +19,17 @@ def developer_mode() -> bool:
 
 
 def message(text: str, *, stream: TextIO | None = None) -> None:
-    print(text, file=stream if stream is not None else sys.stdout)
+    target = stream if stream is not None else sys.stdout
+    try:
+        print(text, file=target)
+    except UnicodeEncodeError:
+        # Keep the CLI usable in legacy Windows consoles without changing
+        # the user's console code page or global terminal settings.
+        # Redirected legacy Windows streams may not support Unicode glyphs.
+        fallback = text.translate(
+            str.maketrans({"✓": "[OK]", "✗": "[ERROR]", "○": "[ ]"})
+        )
+        print(fallback, file=target)
 
 
 def section(title: str) -> None:
@@ -31,11 +41,11 @@ def progress(text: str) -> None:
 
 
 def success(text: str) -> None:
-    message(f"[OK] {text}")
+    message(f"✓ {text}")
 
 
 def warning(text: str, *, next_step: str | None = None) -> None:
-    message(f"!  {text}", stream=sys.stderr)
+    message(f"! {text}", stream=sys.stderr)
     if next_step:
         message(f"   What you can do: {next_step}", stream=sys.stderr)
 
@@ -46,7 +56,7 @@ def error(
     next_step: str | None = None,
     exc: BaseException | None = None,
 ) -> None:
-    message(f"[ERROR] {text}", stream=sys.stderr)
+    message(f"✗ {text}", stream=sys.stderr)
     if next_step:
         message(f"   What you can do: {next_step}", stream=sys.stderr)
     if exc is not None and developer_mode():
@@ -55,7 +65,7 @@ def error(
 
 
 def status(label: str, value: str, *, good: bool | None = None) -> None:
-    marker = "[OK]" if good is True else "[!]" if good is False else "[ ]"
+    marker = "✓" if good is True else "!" if good is False else "○"
     message(f"{marker} {label}: {value}")
 
 

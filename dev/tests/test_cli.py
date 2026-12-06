@@ -3,7 +3,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO, TextIOWrapper
 from pathlib import Path
 from unittest.mock import patch
 
@@ -65,8 +65,27 @@ class QuantVexCliTests(unittest.TestCase):
         config = tomllib.loads(config_path.read_text(encoding="utf-8"))
         cache_dir = Path(config["tool"]["ruff"]["cache-dir"])
 
-        self.assertEqual(cache_dir, Path("tmp") / ".ruff-cache")
-        self.assertFalse((PROJECT_ROOT / "dev" / "dev").exists())
+        self.assertEqual(cache_dir, Path("dev") / "tmp" / ".ruff-cache")
+
+    def test_layout_setup_never_creates_temporary_directory_at_project_root(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dev_root = root / "dev"
+            dev_root.mkdir()
+            layout = {
+                "root": root,
+                "application": root / "application",
+                "environment": root / "application" / "environment",
+                "registration": root / "data" / "registration",
+                "dev_root": dev_root,
+            }
+
+            cli.ensure_layout_directories(layout, development=True)
+
+            self.assertFalse((root / "tmp").exists())
+            self.assertTrue((dev_root / "tmp").is_dir())
 
     def test_linux_runtime_discovery_uses_linux_python_layout(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -127,7 +146,7 @@ class QuantVexCliTests(unittest.TestCase):
         self.assertNotIn("test_quantvex.py::", message)
         self.assertIn("What you can do:", message)
 
-    def test_status_output_is_user_friendly_and_hides_system_paths(self) -> None:
+    def test_status_output_is_unified_and_hides_system_paths(self) -> None:
         output = StringIO()
         report = {
             "root": str(PROJECT_ROOT),
@@ -146,12 +165,108 @@ class QuantVexCliTests(unittest.TestCase):
 
         message = output.getvalue()
         self.assertIn("QuantVex status", message)
-        self.assertIn("Application: Ready", message)
-        self.assertIn("Development environment: Setup required", message)
-        self.assertIn("Development tool (ruff): Available", message)
-        self.assertIn("Development tool (pre-commit): Missing", message)
+        self.assertIn("QuantVex environment: Setup required", message)
+        self.assertNotIn("Application:", message)
+        self.assertNotIn("Development tool", message)
         self.assertNotIn(str(PROJECT_ROOT), message)
         self.assertNotIn("\\app", message)
+
+    def test_setup_detects_development_checkout_without_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dev = root / "dev"
+            dev.mkdir()
+            (dev / "requirements-dev.lock").touch()
+            layout = {
+                "root": root,
+                "dev_root": dev,
+                "dev_venv": root / "dev" / ".venv",
+                "application_venv": root / "application" / ".venv",
+                "python_root": root / "application" / "environment" / "python",
+                "uv": root / "application" / "environment" / "tools" / "uv" / "uv.exe",
+                "registration": root / "data" / "registration",
+                "runtimes_registry": root / "data" / "registration" / "runtimes.json",
+                "application": root / "application",
+                "environment": root / "application" / "environment",
+            }
+            layout["uv"].parent.mkdir(parents=True)
+            layout["uv"].touch()
+            completed = subprocess.CompletedProcess([], 0, stdout="", stderr="")
+            output = StringIO()
+            with (
+                patch("cli.ensure_layout_directories"),
+                patch("cli.discover_base_python", return_value=root / "python.exe"),
+                patch("cli.python_details", return_value={"version": "3.14.10"}),
+                patch("cli.ensure_environment") as prepare_environment,
+                patch("cli.run", return_value=completed),
+                patch("cli.write_runtime_registry"),
+                patch("cli.verify_application", return_value=0) as verify,
+                redirect_stdout(output),
+            ):
+                result = cli.setup(layout)
+
+            self.assertEqual(result, 0)
+            self.assertIn("Preparing QuantVex", output.getvalue())
+            self.assertIn("Development capabilities are ready", output.getvalue())
+            self.assertIn("interact with the QuantVex Mind", output.getvalue())
+            self.assertNotIn("Preparing the development environment", output.getvalue())
+            self.assertNotIn("Application environment", output.getvalue())
+            prepared = [call.args[2] for call in prepare_environment.call_args_list]
+            self.assertEqual(prepared, [layout["application_venv"], layout["dev_venv"]])
+            verify.assert_called_once_with(layout, show_output=False)
+
+    def test_setup_skips_development_environment_without_dev_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            layout = {
+                "root": root,
+                "dev_root": root / "dev",
+                "dev_venv": root / "dev" / ".venv",
+                "application_venv": root / "application" / ".venv",
+                "python_root": root / "application" / "environment" / "python",
+                "uv": root / "application" / "environment" / "tools" / "uv" / "uv.exe",
+                "registration": root / "data" / "registration",
+                "runtimes_registry": root / "data" / "registration" / "runtimes.json",
+                "application": root / "application",
+                "environment": root / "application" / "environment",
+            }
+            layout["uv"].parent.mkdir(parents=True)
+            layout["uv"].touch()
+            with (
+                patch("cli.ensure_layout_directories"),
+                patch("cli.discover_base_python", return_value=root / "python.exe"),
+                patch("cli.python_details", return_value={"version": "3.14.10"}),
+                patch("cli.ensure_environment") as prepare_environment,
+                patch("cli.write_runtime_registry"),
+                patch("cli.verify_application", return_value=0) as verify,
+                redirect_stdout(StringIO()),
+            ):
+                result = cli.setup(layout)
+
+            self.assertEqual(result, 0)
+            prepare_environment.assert_called_once_with(
+                layout["uv"], root / "python.exe", layout["application_venv"]
+            )
+            verify.assert_called_once_with(layout, show_output=False)
+
+    def test_setup_command_has_no_development_flag(self) -> None:
+        with self.assertRaises(SystemExit):
+            cli.main(["setup", "--development"])
+
+    def test_cli_success_and_status_use_unicode_indicators(self) -> None:
+        output = StringIO()
+        with redirect_stdout(output):
+            cli.experience.success("Ready.")
+            cli.experience.status("QuantVex", "Ready", good=True)
+        self.assertIn("✓ Ready.", output.getvalue())
+        self.assertIn("✓ QuantVex: Ready", output.getvalue())
+
+    def test_cli_falls_back_safely_for_legacy_console_encoding(self) -> None:
+        buffer = BytesIO()
+        legacy_stream = TextIOWrapper(buffer, encoding="cp1252")
+        cli.experience.message("✓ Ready.", stream=legacy_stream)
+        legacy_stream.flush()
+        self.assertEqual(buffer.getvalue().decode("cp1252").strip(), "[OK] Ready.")
 
 
 if __name__ == "__main__":

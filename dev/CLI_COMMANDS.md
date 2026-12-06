@@ -47,11 +47,11 @@ The permanent CLI remains after first-run setup launchers are removed.
 | Command | Purpose | Implemented behavior |
 |---|---|---|
 | `quantvex` | Show help | Prints available command help. It does not start QV. |
-| `quantvex setup` | Prepare environments | Creates/verifies the application environment and, in a development checkout, prepares the isolated development environment and development tools. |
-| `quantvex status` | Inspect readiness | Shows application readiness and, when the development tree exists, development-environment and development-tool readiness. Normal output hides internal paths. |
-| `quantvex verify` | Verify installation | Checks required runtime, uv, application components and environment; also checks the development environment and its ruff, pytest and pre-commit tools when the development tree is present. Returns a success or not-ready exit status. |
+| `quantvex setup` | Prepare QuantVex | Automatically detects `dev/`. Prepares the application environment and, when `dev/` exists, the isolated development environment/tools internally. Presents one unified setup flow; no developer-specific flag is required. |
+| `quantvex status` | Inspect readiness | Shows one unified QuantVex environment status. Includes development requirements in the readiness calculation only when `dev/` exists. Normal output hides internal paths. |
+| `quantvex verify` | Verify installation | Checks required runtime, uv, application components and all environment requirements applicable to this checkout. Development checks run only when `dev/` exists. Returns a success or not-ready exit status. |
 | `quantvex test` | Run development tests | Runs pytest using the isolated development environment against `dev/tests`; displays a concise test summary. |
-| `quantvex start` | Start QuantVex console | Opens an interactive console connected to `quantvex_mind.quantvex.receive_prompt`. Enter a prompt at `You:`; use `/exit` or `/quit` to close. |
+| `quantvex start` | Interact with the QuantVex Mind | Opens the interactive console connected to `quantvex_mind.quantvex.receive_prompt`. Enter a prompt at `You:`; use `/exit` or `/quit` whenever you're ready to finish. |
 
 ### Current QV response limitation
 
@@ -59,7 +59,7 @@ The console and prompt-receiver connection are implemented and tested, but the c
 
 ## 4. CLI presentation and diagnostics
 
-QuantVex uses a shared `application/control_center/cli_experience.py` presentation layer for consistent progress, success, warning, error and status messages. The tone remains human and respectful at every severity; critical failures are more direct and safety-focused.
+QuantVex uses a shared `application/control_center/cli_experience.py` presentation layer for consistent progress, success, warning, error and status messages. **CLI Output Golden Rule: Technically Smart. Naturally Human. Always Concise.** Keep messages short, simple and technically precise; use a natural, respectful voice with light emotion only where it fits. Make output understandable to developers and everyday users. Use `✓` success, `!` warning, `✗` error and `○` pending indicators.
 
 - Default output is concise and user-facing; internal paths are hidden.
 - Set `QUANTVEX_CLI_VERBOSE=1` to show additional diagnostic details. The communication tone remains unchanged.
@@ -87,13 +87,13 @@ The following commands and behaviors have been exercised in the Windows Developm
 These are project-development checks, not end-user product commands. Run from the project root in the prepared Development checkout:
 
 ```powershell
-# Lint
+# Lint (cache is configured under dev/tmp/)
 .\dev\.venv\Scripts\python.exe -m ruff check --config dev\pyproject.toml application\control_center quantvex_mind dev\tests
 
-# Formatting verification
+# Formatting verification (same project-local cache)
 .\dev\.venv\Scripts\python.exe -m ruff format --check --config dev\pyproject.toml application\control_center quantvex_mind dev\tests
 
-# Full test suite
+# Full test suite (cache is configured under dev/tmp/)
 .\dev\.venv\Scripts\python.exe -m pytest -q dev\tests
 
 # Check patch whitespace

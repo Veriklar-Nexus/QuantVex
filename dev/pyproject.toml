@@ -1,11 +1,13 @@
 [tool.ruff]
 line-length = 88
 target-version = "py313"
-cache-dir = "tmp/.ruff-cache"
+# Paths are resolved from the project root when Ruff is invoked by project tools.
+cache-dir = "dev/tmp/.ruff-cache"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# pytest resolves this path from dev/ (its configured root directory).
 cache_dir = "tmp/.pytest-cache"
