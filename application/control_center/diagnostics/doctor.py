@@ -35,9 +35,9 @@ def _check_setup_prerequisites(layout: dict[str, Path]) -> list[str]:
 
 def _run_pre_setup_doctor(layout: dict[str, Path]) -> int:
     """Diagnose Setup blockers without initializing or modifying the installation."""
-    experience.section("QuantVex Doctor")
     issues = _check_setup_prerequisites(layout)
     if issues:
+        experience.section("QuantVex Doctor")
         experience.warning(
             "Setup cannot proceed because required items need attention."
         )

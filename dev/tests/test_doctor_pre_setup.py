@@ -58,6 +58,13 @@ class PreSetupDoctorTests(TestCase):
             )
             self.assertNotIn("Installation profile", message)
             self.assertNotIn("DEV", message)
+            self.assertNotIn("QuantVex Doctor", message)
+            self.assertEqual(
+                message.strip(),
+                "! QuantVex environment is not ready.\n"
+                "  What you can do: Please run 'quantvex setup' to prepare the "
+                "required environment, then try again.",
+            )
 
     def test_setup_blockers_are_reported_without_profile_or_general_diagnostics(
         self,
@@ -82,6 +89,7 @@ class PreSetupDoctorTests(TestCase):
 
             self.assertEqual(result, 1)
             message = output.getvalue()
+            self.assertIn("QuantVex Doctor", message)
             self.assertIn("Bundled Python runtime is missing.", message)
             self.assertIn("Required setup tool 'uv' is missing.", message)
             self.assertIn("run 'quantvex setup'", message)
