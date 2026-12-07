@@ -46,6 +46,44 @@ class QuantVexSetupBootstrapTests(unittest.TestCase):
         self.assertIn("setup.cmd", policy["exclude_paths"])
         self.assertNotIn("setup", policy["managed_roots"])
         self.assertNotIn("setup.ps1", policy["managed_roots"])
+        self.assertIn("quantvex.cmd", policy["managed_roots"])
+        self.assertIn("CONTRIBUTING.md", policy["managed_roots"])
+
+    def test_root_cli_shim_forwards_arguments_to_internal_launcher(self) -> None:
+        shim = PROJECT_ROOT / "quantvex.cmd"
+        self.assertTrue(shim.is_file())
+        source = shim.read_text(encoding="utf-8")
+        self.assertIn(r"application\control_center\quantvex.cmd", source)
+        self.assertIn("%*", source)
+        self.assertIn("%ERRORLEVEL%", source)
+
+    @unittest.skipUnless(os.name == "nt", "Windows CMD is required")
+    def test_root_cli_shim_forwards_arguments_and_exit_code(self) -> None:
+        TEMP_ROOT.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(
+            prefix="root-cli-shim-", dir=TEMP_ROOT
+        ) as temporary:
+            project = Path(temporary)
+            internal = project / "application" / "control_center"
+            internal.mkdir(parents=True)
+            shutil.copy2(PROJECT_ROOT / "quantvex.cmd", project / "quantvex.cmd")
+            (internal / "quantvex.cmd").write_text(
+                '@echo off\r\n> "%~dp0arguments.txt" echo %*\r\nexit /b 7\r\n',
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                ["cmd.exe", "/d", "/c", "quantvex.cmd", "status", "--detail"],
+                text=True,
+                capture_output=True,
+                cwd=project,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 7, msg=result.stdout + result.stderr)
+            self.assertEqual(
+                (internal / "arguments.txt").read_text(encoding="utf-8").strip(),
+                "status --detail",
+            )
 
     @unittest.skipUnless(os.name == "nt", "Windows CMD and PowerShell are required")
     def test_clone_and_zip_folder_names_stay_in_place(self) -> None:

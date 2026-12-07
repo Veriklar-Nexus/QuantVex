@@ -1,3 +1,5 @@
+> **Collaboration notice:** Submit a pull request only if the project team has invited you and agreed on its scope. For general interest, contact us through the email address on the QuantVex GitHub profile.
+
 ## Summary
 
 Describe the problem and implementation in a few sentences.

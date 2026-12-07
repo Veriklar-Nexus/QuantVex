@@ -1,14 +1,13 @@
 name: contribution
 
-description: File-scope, testable work that does not require open-ended product use decisions
+description: For invited contributors documenting a task already agreed with the project team
 
 title: "[Contributing] <short task title>"
-labels: ["help wanted"]
 body:
   - type: markdown
     attributes:
       value: |
-        Use this template for concrete implementation work. For major architecture proposals, start a Discussion instead.
+        Use this template only after the project team has invited you and agreed on the task scope. To express interest in collaborating, contact us through the email address on the QuantVex GitHub profile. Do not post personal or confidential information here.
   - type: textarea
     id: goal
     attributes:

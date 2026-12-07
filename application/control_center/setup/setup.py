@@ -155,7 +155,7 @@ def run_setup(layout: dict[str, Path]) -> int:
     experience.section("You're all set!")
     experience.message("QuantVex is ready to use.")
     experience.message(
-        "Whenever you're ready, run 'quantvex start' "
+        "Whenever you're ready, run 'quantvex start' from Command Prompt "
         "to interact with the QuantVex Mind."
     )
     return 0

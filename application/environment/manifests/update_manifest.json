@@ -7,13 +7,16 @@
     "dev",
     "quantvex_mind",
     "README.md",
+    "CONTRIBUTING.md",
     "SECURITY.md",
     ".gitattributes",
     ".gitignore",
-    "setup.cmd"
+    "setup.cmd",
+    "quantvex.cmd"
   ],
   "exclude_paths": [
     "setup.cmd",
+    "application/docs",
     "data",
     ".git",
     "**/.venv",

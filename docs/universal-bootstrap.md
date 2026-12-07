@@ -72,13 +72,6 @@ Small useful contributions include:
 - Cross-platform CI design
 - Test matrix documentation
 
-## How to help
+## Collaboration
 
-Comment with:
-
-- The platform and architecture you can test
-- The approach you recommend
-- A prototype, test, or documented experiment
-- Known limitations and required follow-up work
-
-For implementation work, open a scoped issue and link it from this Discussion.
+This document describes a technical area of the project; it is not an open call for unsolicited changes. If you have relevant experience and would like to explore contributing, contact us through the email address listed on the QuantVex GitHub profile. Any implementation task, access and scope must be agreed with the project team before work begins.

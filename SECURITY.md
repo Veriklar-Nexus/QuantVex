@@ -1,37 +1,94 @@
-﻿# Security Policy
+# Security Policy
 
-## Project status
+The security and responsible handling of information are important to QuantVex. This document explains the project's current security status and how to report a suspected vulnerability.
 
-QuantVex is an early-stage development project. It is not yet a production-ready application, and its current tests do not constitute a security certification. Security-sensitive components and controls are still being developed and independently verified.
+## 1. Project security status
 
-## Reporting a vulnerability
+QuantVex is a pre-alpha development project and is not intended for production use.
 
-Please do not disclose suspected vulnerabilities, exploit instructions, credentials, or private user data in a public issue or discussion.
+| Item | Current position |
+|---|---|
+| Project maturity | Pre-alpha; under active development. |
+| Security certification | No security certification has been completed. |
+| Independent security audit | No independent security audit has been completed. |
+| Stable supported releases | No stable supported releases are currently available. |
+| Security maintenance commitments | Formal maintenance commitments have not yet been established. |
 
-Use GitHub's private vulnerability reporting feature for this repository if it is enabled. If private reporting is unavailable, contact the repository owner privately through GitHub before sharing technical details. Include the affected component, the impact you observed, and a minimal reproduction where safe. Do not include real secrets or another person's data.
+Do not rely on QuantVex to protect sensitive production data or to operate as a trusted public service.
 
-Please allow the maintainer reasonable time to investigate and coordinate a fix before public disclosure. This is a request for responsible coordination, not a promise of a specific response time or service level.
+## 2. Reporting a vulnerability
 
-## Supported versions
+Please report suspected security vulnerabilities privately.
 
-There are currently no stable or supported release versions. The repository's development branch is provided for evaluation and ongoing development only.
+> [!CAUTION]
+> Do not publish vulnerability details, exploit instructions, credentials, access tokens, private keys or personal information in public issues, discussions, pull requests or other public channels.
 
-## Current security boundaries
+### Preferred reporting route
 
-The project is being designed around the following requirements; these are design goals and must not be mistaken for completed controls:
+If GitHub's private vulnerability reporting feature is enabled for this repository, use it to submit your report.
 
-- Keep credentials, tokens, private user data, local databases, runtime registration, backups, generated outputs, and internal planning documents out of source control.
-- Keep all QuantVex-managed files inside the selected project or installation root.
-- Separate release-controlled application files from persistent user-owned data.
-- Verify release authenticity and integrity before installation or recovery.
-- Preserve user settings, credentials, profiles, generated files, and outputs during updates, repair, and rollback.
-- Run as a standard user without requiring Administrator privileges.
-- Fail safely when security-critical storage or verification requirements cannot be met; do not silently fall back to plaintext secrets or unverified packages.
+### Alternative contact route
 
-## Current limitations
+If private vulnerability reporting is unavailable:
 
-The current QV milestone does not include a database, Knowledge Store or credential-vault integration. These capabilities have not been implemented in the active project. Do not store sensitive production data in this development build.
+1. Do not post the technical details publicly.
+2. Contact the repository owner through an established private channel.
+3. If you do not have a private contact route, use the repository owner's [GitHub profile](https://github.com/veriklarnexus) to request one.
+4. Do not include technical vulnerability details in that public contact request.
 
-## Dependency and source review
+### What to include in a private report
 
-Review dependency changes, bundled runtime components, and third-party code before adoption. Confirm license compatibility and attribution obligations before public release. Do not add secrets to source files, examples, test fixtures, logs, issue reports, or commit history.
+A useful report may include:
+
+| Information | What to provide |
+|---|---|
+| **Affected area** | The component or feature involved and, if known, the relevant version or commit. |
+| **Potential impact** | A concise explanation of what could happen. |
+| **Reproduction details** | Steps or evidence, provided privately and only where safe. |
+| **Supporting material** | Relevant logs or files with secrets and personal information removed. |
+| **Workaround** | Any mitigation you know of, if applicable. |
+
+Please share only the information needed to explain and investigate the issue. Do not send live credentials or unrelated personal data.
+
+## 3. Coordinated disclosure
+
+Please allow reasonable time for investigation and coordinated handling before disclosing a vulnerability publicly.
+
+We will review reports as project capacity allows. No response time, remediation deadline or service level is guaranteed. Please do not assume that a report has been received or resolved until this has been confirmed through the private communication channel.
+
+## 4. Supported versions
+
+There are currently no stable supported releases. Development builds are provided for limited evaluation and ongoing development.
+
+| Release type | Security support |
+|---|---|
+| Stable releases | None currently available. |
+| Development builds | May change frequently and are not covered by a formal security maintenance commitment. |
+
+This policy may be updated as the project matures and release support is established.
+
+## 5. Security limitations and safe use
+
+QuantVex is under active development. Security-sensitive behavior may be incomplete, may change and may not have been independently verified.
+
+Keep these precautions in mind:
+
+- Do not place real credentials or sensitive production information in source code, examples, test data, logs or public reports.
+- Do not expose development installations as trusted public services.
+- Treat successful installation or passing tests as functional checks, not as proof of security.
+- Review the permissions and behavior of tools, dependencies and integrations before using them.
+- If a secret is exposed, treat it as compromised and revoke or rotate it. Removing the visible copy alone is not sufficient.
+
+## 6. Third-party components
+
+Dependencies, bundled runtimes and third-party materials may introduce security or licensing risks. Their presence in the development repository should not be interpreted as a guarantee that every component has been independently audited.
+
+Report suspected vulnerabilities in third-party components through the private reporting route above when they affect QuantVex or its use.
+
+## 7. Policy updates
+
+This policy may change as QuantVex develops, release practices mature and security processes become more established. Please refer to this document for the current reporting guidance.
+
+---
+
+For general collaboration enquiries, see [CONTRIBUTING.md](CONTRIBUTING.md). Security reports should use the private routes described in this policy.

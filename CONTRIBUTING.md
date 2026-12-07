@@ -1,98 +1,124 @@
 # Contributing to QuantVex
 
-Thank you for your interest in helping develop QuantVex.
+Thank you for your interest in QuantVex.
 
-QuantVex is experimental and pre-alpha. Large parts of the architecture and public interfaces may change. Start with a Discussion or issue for substantial work rather than beginning with a large pull request.
+We believe strong projects grow through people who bring different skills, perspectives and commitment. Contributing is not limited to writing code: it can also mean improving documentation, testing ideas, supporting users or helping build a thoughtful and active community.
 
-## Where help is needed
+> [!NOTE]
+> **Collaboration is currently invitation-based.**
+>
+> QuantVex is in a private development and validation stage. We welcome conversations with interested people, but the project is not currently accepting unsolicited public pull requests or independent changes. Please contact us first and wait until a task, access and scope have been agreed.
 
-Good areas to contribute include:
+## 1. Ways to contribute
 
-- Cross-platform bootstrapping and runtime discovery
-- Agent lifecycle and model-provider abstractions
-- CLI behavior and diagnostics
-- Test coverage and CI
-- Documentation and architecture specifications
-- Security and update workflows
+There are several possible ways to become involved. The right path depends on your interests, experience, capabilities and the needs of the project.
 
-Use the `good first issue` and `help wanted` labels to find scoped tasks.
+| Contribution path | What it may involve |
+|---|---|
+| **Project and task contributions** | Taking on a defined technical, research, testing, documentation or other project task. |
+| **Area ownership** | Taking responsibility for a particular component or activity and helping move it forward. |
+| **Community development** | Welcoming and supporting members, encouraging useful discussions, organising activities and helping the community grow. |
+| **Community coordination and leadership** | Helping guide community activities, coordinate contributors and take increasing responsibility for its ongoing operation. |
+| **Core-team collaboration** | Working more closely with the project team on shaping priorities and building QuantVex. |
 
-## Before you start
+These are possible contribution paths, not automatic roles or guaranteed positions. Opportunities will depend on project needs and mutual agreement.
 
-1. Check open issues and Discussions for overlapping work.
-2. Explain the problem and proposed approach in an issue or Discussion.
-3. For architectural changes, ask for maintainer feedback before implementation.
-4. Keep each pull request focused on one behavior or problem.
-5. Document assumptions and platform-specific behavior.
+## 2. Growing through contribution
 
-## Development setup
+We want collaboration to create room for people to learn, demonstrate their strengths and take on meaningful responsibilities over time.
 
-QuantVex currently bundles a Windows x86_64 Python runtime. Linux and macOS support is part of the active cross-platform work.
+A contribution may begin with a focused task. As someone demonstrates reliability, sound judgement, initiative and the ability to work well with others, broader responsibilities may become possible.
 
-From the repository root:
+| As contributions develop | Opportunities may include |
+|---|---|
+| **Getting started** | Understand an agreed task, contribute skills and learn how the project works. |
+| **Building consistency** | Take on further tasks and contribute more independently. |
+| **Taking responsibility** | Own an area, coordinate work or help guide an activity. |
+| **Long-term collaboration** | Explore deeper involvement, community leadership or core-team opportunities. |
 
-```cmd
-setup.cmd
-```
+Progress is not based on a fixed ranking system. It depends on the work, the person's contribution and the responsibilities both sides are ready to agree on.
 
-For source development and tooling, inspect:
+## 3. Recognition and shared success
 
-- [`dev/pyproject.toml`](dev/pyproject.toml)
-- [`dev/requirements-dev.in`](dev/requirements-dev.in)
-- [`dev/requirements-dev.lock`](dev/requirements-dev.lock)
-- [`dev/CLI_COMMANDS.md`](dev/CLI_COMMANDS.md)
+We believe people who help build and sustain something meaningful should be recognised for the value they contribute.
 
-Do not assume a host-wide Python installation or globally installed package is available. The project is designed around its own runtime and environment where possible.
+As QuantVex and its community develop, we intend to explore appropriate ways for people taking meaningful, ongoing responsibility to participate in the community's growth and long-term success.
 
-## Tests and quality checks
+Depending on the role and the nature of the work, arrangements may differ. Any specific responsibilities, recognition or shared-benefit arrangements will be discussed individually and agreed clearly before they begin.
 
-- Add tests under `dev/tests/` when behavior is testable.
-- pytest configuration is declared in `dev/pyproject.toml`.
-- Ruff configuration and target Python version are declared in `dev/pyproject.toml`.
-- Use `quantvex doctor` to inspect developer installation diagnostics when available.
-- Test platform-specific code on the platform it affects whenever possible.
+This is an intention to create meaningful, mutually beneficial collaboration - not a promise of a particular payment, percentage, position, ownership interest or financial outcome.
 
-When a change affects the bootstrap, report:
+## 4. What makes a good collaborator?
 
-- Operating system and version
-- CPU architecture
-- Command used
-- Repository location and whether it was a ZIP, clone, or relocation
-- Complete error output
+We value people who demonstrate:
 
-## Pull requests
+- **Capability:** relevant skills, practical judgement and willingness to keep learning.
+- **Initiative:** the ability to identify useful work and take thoughtful action.
+- **Reliability:** following through on commitments and communicating early when circumstances change.
+- **Ownership:** caring about the quality and outcome of the work, not just completing a task.
+- **Teamwork:** listening, sharing context appropriately and respecting different perspectives.
+- **Integrity:** being honest about progress, limitations, mistakes and results.
+- **Discretion:** respecting agreed boundaries and handling non-public information responsibly.
 
-A useful pull request should include:
+You do not need to be an expert in every area. We are interested in what you can contribute and how we can work effectively together.
 
-- A short explanation of the problem
-- The implementation approach
-- How it was tested
-- Known limitations
-- Links to the related issue or Discussion
-- Any follow-up work intentionally left out
+## 5. How to get involved
 
-Small, reviewable changes are preferred. If the implementation is incomplete or experimental, describe that clearly.
+If you are interested in working with QuantVex:
 
-## Code scope
+1. **Introduce yourself.** Tell us about your background, interests and relevant experience.
+2. **Share how you would like to contribute.** You might be interested in engineering, research, testing, documentation, community development or another area.
+3. **Start a conversation.** We can discuss whether there is a suitable opportunity and what information is appropriate to share.
+4. **Agree on the scope.** Before work begins, confirm the task or role, expected outcome, access, responsibilities and any applicable arrangements.
+5. **Build from there.** Further opportunities can be discussed as the collaboration develops.
 
-Keep changes aligned with the current stage of the project:
+Contact us through the email address listed on our [GitHub profile](https://github.com/veriklarnexus). Please do not send credentials, private keys or other sensitive information in an initial enquiry.
 
-- Prefer interfaces that can be tested independently.
-- Do not represent placeholder behavior as finished agent functionality.
-- Avoid committing generated runtime or environment files unless they are intentionally part of the feature.
-- Do not introduce secrets, credentials, local paths, or personal data.
-- Discuss dependency additions before adding them.
+## 6. Working agreements and expectations
 
-## Security
+For every agreed task or role:
 
-Do not publish secrets or vulnerabilities in public issues or pull requests. Follow [`SECURITY.md`](SECURITY.md) for responsible reporting.
+- Confirm the objective, scope, expected outcome and point of contact before starting.
+- Use only the repository, files, tools and information explicitly shared for the work.
+- Do not expand the scope, introduce major dependencies or change project-wide conventions without approval.
+- Keep changes focused and explain what changed and why.
+- Report tests and checks performed, including failures and known limitations.
+- Raise blockers, risks or uncertainty early rather than silently making assumptions.
+- Do not claim incomplete or placeholder behavior is fully implemented.
 
-## Licensing and third-party contributions
+For technical changes, a useful handover includes:
 
-QuantVex's public license and contribution terms are not finalized. Discuss substantial work or external ownership concerns before implementation or submission.
+| Include | Details |
+|---|---|
+| **Summary** | What changed and why. |
+| **Scope** | Files, components or areas affected. |
+| **Verification** | Tests, checks and their results. |
+| **Limitations** | Known issues, risks and follow-up work. |
 
-By discussing or submitting a contribution, describe clearly whether the work is original or based on existing third-party code and provide attribution for any third-party material.
+## 7. Confidentiality and responsible collaboration
 
-## Conduct
+Some project information, discussions and materials may be shared only for a specific agreed purpose.
 
-Use respectful, technically specific language. Critique the proposal and implementation, not the person.
+- Do not publish, forward or discuss non-public project information without permission.
+- Do not share internal documents, designs, screenshots, code or discussions outside the agreed collaboration.
+- Access to one task or area does not imply access to other project materials.
+- Do not include credentials, access tokens, private keys, personal data or machine-specific paths in source files, examples, logs or submissions.
+- Keep project-generated files, temporary files and caches out of source changes unless they are required.
+- Preserve existing project data and user-owned information.
+- Do not change global tools, user settings, environment variables or system configuration unless explicitly authorised.
+
+If you are unsure whether something can be shared or changed, ask before proceeding.
+
+## 8. Licensing and contribution terms
+
+QuantVex's public license and contribution terms have not yet been finalized. Repository visibility or access does not, by itself, grant permission to use, copy, modify, redistribute or commercialise project materials.
+
+Before work begins, the scope of the contribution and any applicable usage, recognition or shared-benefit arrangements must be discussed and agreed. Do not assume that a contribution is automatically accepted for public distribution or that it grants ownership or licensing rights.
+
+## 9. Security concerns
+
+Please do not report suspected vulnerabilities in public contribution discussions or pull requests. Follow [SECURITY.md](SECURITY.md) for private reporting guidance.
+
+---
+
+Thank you for considering contributing to QuantVex. We look forward to meeting people who want to build, improve and grow something meaningful together.

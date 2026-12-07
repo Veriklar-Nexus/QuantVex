@@ -22,21 +22,17 @@ A fresh ZIP download or Git clone runs setup inside its existing project directo
 
 The permanent CLI under `application/control_center/` remains after bootstrap cleanup.
 
-## 2. Permanent CLI launcher
+## 2. Permanent CLI launchers
 
-The permanent Windows CLI launcher is:
+The permanent Windows launchers are:
 
-```text
-application\control_center\quantvex.cmd
-```
+- Root shim: `quantvex.cmd`
+- Internal launcher: `application\control_center\quantvex.cmd`
+- CLI implementation: `application/control_center/cli.py`
 
-The documented user-facing command name is `quantvex`. Where that command is available in the user's shell, use the commands below. The project launcher can also be invoked directly from the project root, for example:
+The root shim forwards all arguments to the internal launcher. From the project root, Windows Command Prompt can run `quantvex status` directly. PowerShell does not search the current directory for bare commands, so use `.\quantvex.cmd status` there. The internal launcher can also be invoked directly when needed.
 
-```powershell
-.\application\control_center\quantvex.cmd status
-```
-
-The permanent CLI remains after the first-run setup bootstrap is removed. The setup implementation is in `application/control_center/setup/`; `quantvex setup` remains a permanent CLI command and does not depend on the root bootstrap file.
+The permanent CLI launchers remain after the one-time bootstrap is removed. The setup implementation is in `application/control_center/setup/`; `quantvex setup` remains a permanent CLI command and does not depend on the root bootstrap file.
 
 ## 3. Implemented CLI commands
 
