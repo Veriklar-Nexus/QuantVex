@@ -18,7 +18,7 @@ On Windows, CMD executes the Windows section. On Linux/macOS, explicitly pass th
 
 ### First-run cleanup and recovery
 
-A fresh ZIP download or Git clone is relocated to its parent directory. Hidden Git metadata is preserved and destination collisions are rejected before files are moved. A local marker records an interrupted first-run relocation. The single `setup.cmd` bootstrap removes itself only after setup succeeds. If setup fails, the source copy, retryable destination bootstrap, and marker remain; running the destination `setup.cmd` retries setup in place and then cleans up the source folder. Existing installations with an installation manifest run setup in place and retain the bootstrap.
+A fresh ZIP download or Git clone runs setup inside its existing project directory. The bootstrap never moves project files, hidden `.git` metadata, or sibling folders into the parent directory. After successful first-time setup, it removes only its own `setup.cmd` file. If setup fails, the bootstrap remains in the same project directory for retry. Existing installations with an installation manifest run setup in place and retain the bootstrap.
 
 The permanent CLI under `application/control_center/` remains after bootstrap cleanup.
 
@@ -74,7 +74,7 @@ The following commands and behaviors have been exercised in the Windows Developm
 | `quantvex doctor` | Passed on the current Development checkout; ran common diagnostics, Ruff source checks, and pytest using the developer profile in the installation manifest. |
 | `quantvex start` | Interactive session tested: prompt accepted, QV returned `hi`, and `/exit` closed the session. |
 | Bare `quantvex` | Help behavior is implemented; it does not start QV. |
-| First-run bootstrap and relocation | The single hybrid `setup.cmd` routes fresh source copies (including ZIP and Git-clone folder names) to the selected parent directory, preserves Git metadata, and removes itself only after successful Setup. Existing installations with a manifest run in place; failed Setup leaves a retry bootstrap and recovery marker. Windows CMD fixtures cover ZIP/clone names, success/failure, retry, collision protection, and in-place behavior. The POSIX section passed shell syntax and Git Bash integration checks using a stub Python runtime, including failure/retry and hidden `.git` preservation. Native Linux/macOS release testing and real GitHub ZIP/clone testing remain outstanding. |
+| First-run bootstrap in-place setup | The single hybrid `setup.cmd` runs fresh ZIP and Git-clone projects in place without moving project contents or touching sibling directories. It removes only itself after successful first-time setup; failed setup retains it for retry. Windows CMD fixtures verify that both `QuantVex` and `QuantVex-main` folder names remain intact, `.git` stays in the project, sibling folders remain untouched, and existing installations retain the bootstrap. Native Linux/macOS setup completion and real GitHub ZIP testing remain outstanding. |
 
 **Platform scope:** The current bundled Python runtime and dependencies target Windows. The single bootstrap also supports a POSIX shell handoff when Python 3.13 or newer is available, but Linux/macOS bundled runtimes, dependencies, and native setup completion are not yet verified.
 

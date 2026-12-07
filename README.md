@@ -37,7 +37,7 @@ QuantVex uses **one root-level bootstrap file**: `setup.cmd`. It is a single hyb
 
 Windows runs the CMD section; Linux/macOS run the POSIX section by passing the same file to `sh`. The current bundled Python runtime and application dependencies target Windows. On Linux/macOS, the bootstrap requires Python 3.13 or newer, but a complete native installation is not yet supported or verified. The permanent setup implementation remains under `application/control_center/`.
 
-On a fresh ZIP download or Git clone, the bootstrap safely relocates project contents to the selected parent directory, preserving hidden Git metadata and refusing destination collisions. It removes itself only after successful setup. If setup fails, the bootstrap and recovery marker remain so setup can be retried. Existing installations run setup in place and keep the bootstrap.
+On a fresh ZIP download or Git clone, setup runs inside the downloaded project directory. It never moves project files, the .git folder, or sibling folders into the parent directory. The bootstrap removes only itself after successful first-time setup; if setup fails, it remains available for retry. Existing installations run setup in place and keep the bootstrap.
 
 ## Licensing and public release
 
