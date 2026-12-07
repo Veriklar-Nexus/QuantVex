@@ -20,15 +20,15 @@ class QuantVexSetupLauncherTests(unittest.TestCase):
         powershell_launcher = (PROJECT_ROOT / "setup.ps1").read_text(encoding="utf-8")
         self.assertIn("application\\control_center\\quantvex.cmd", command_launcher)
         self.assertIn("& $Launcher setup", powershell_launcher)
-        self.assertIn(".git\\quantvex-development", command_launcher)
-        self.assertIn(".git\\quantvex-development", powershell_launcher)
+        self.assertIn('"%QV_SOURCE%dev\\NUL"', command_launcher)
+        self.assertIn('Join-Path $ProjectRoot "dev"', powershell_launcher)
 
-    def test_cli_cleanup_uses_explicit_local_development_marker(self) -> None:
+    def test_cli_cleanup_uses_development_directory(self) -> None:
         import inspect
 
         source = inspect.getsource(cli.cleanup_first_run_launchers)
-        self.assertIn("quantvex-development", source)
-        self.assertIn("git_metadata.is_dir()", source)
+        self.assertIn('root / "dev"', source)
+        self.assertIn("dev_root.is_dir()", source)
 
     def test_python_bytecode_is_disabled_by_project_launchers(self) -> None:
         command_launcher = (
@@ -42,7 +42,7 @@ class QuantVexSetupLauncherTests(unittest.TestCase):
         launcher = (PROJECT_ROOT / "setup").read_text(encoding="utf-8")
         self.assertIn('PROJECT_ROOT="$(CDPATH= cd --', launcher)
         self.assertIn('"$PYTHON" "$CLI" setup', launcher)
-        self.assertIn(".git/quantvex-development", launcher)
+        self.assertIn('"$PROJECT_ROOT/dev"', launcher)
         self.assertNotIn("sudo ", launcher)
 
 

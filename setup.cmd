@@ -18,8 +18,8 @@ call "%QV_LAUNCHER%" setup
 set "QV_SETUP_RESULT=%ERRORLEVEL%"
 if not "%QV_SETUP_RESULT%"=="0" exit /b %QV_SETUP_RESULT%
 
-rem Keep launchers only in the explicitly marked local developer workspace.
-if exist "%QV_SOURCE%.git\quantvex-development" exit /b 0
+rem Keep launchers in developer workspaces, identified by the dev/ directory.
+if exist "%QV_SOURCE%dev\NUL" exit /b 0
 for %%F in (setup setup.cmd setup.ps1) do (
   if exist "%QV_SOURCE%%%F" del /F /Q "%QV_SOURCE%%%F" >nul 2>&1
 )

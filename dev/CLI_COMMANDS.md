@@ -40,20 +40,19 @@ The documented user-facing command name is `quantvex`. Where that command is ava
 .\application\control_center\quantvex.cmd status
 ```
 
-The permanent CLI remains after first-run setup launchers are removed.
+The permanent CLI remains after first-run setup launchers are removed. The setup implementation is in `application/control_center/setup/`; `quantvex setup` remains a permanent CLI command and does not depend on the root bootstrap shortcuts.
 
 ## 3. Implemented CLI commands
 
 | Command | Purpose | Implemented behavior |
 |---|---|---|
 | `quantvex` | Show help | Prints available command help. It does not start QV. |
-| `quantvex setup` | Prepare QuantVex | Automatically detects `dev/`. Prepares the application environment and, when `dev/` exists, the isolated development environment/tools internally. Presents one unified setup flow; no developer-specific flag is required. |
-| `quantvex status` | Inspect readiness | Uses the same environment readiness calculation and recovery message as `verify`, `test`, and `start`. Includes development requirements only when `dev/` exists. Normal output hides internal paths. |
-| `quantvex verify` | Verify installation | Checks environment readiness first. If the application environment (and development environment/tools when `dev/` exists) is not ready, stops immediately and asks the user to run `quantvex setup`. Only after environment readiness passes does it check the bundled runtime, uv, CLI and prompt receivers. |
-| `quantvex test` | Run development tests | Checks the same complete environment readiness gate first; if anything required is missing, displays the shared recovery message. Otherwise runs pytest using the isolated development environment against `dev/tests`. |
-| `quantvex start` | Interact with the QuantVex Mind | Checks the same complete environment readiness gate first; if anything required is missing, displays the shared recovery message. Checks GitHub Releases for a newer official release and notifies without installing; then opens the interactive console connected to `quantvex_mind.quantvex.receive_prompt`. |
-| `quantvex update` | Update from production release | Downloads the latest official GitHub Release, validates its manifest and file inventory, creates a verified backup under `data/backup/`, applies release-controlled files, and reconciles the exact Python/dependency/tool requirements. `data/` is excluded. |
-| `quantvex update --main` | Update development checkout | Uses the GitHub `main` branch instead of an official release. Available only when `dev/` exists. Uses the same manifest, backup, protected-path and reconciliation workflow. |
+| `quantvex setup` | Prepare QuantVex | Uses the persisted manifest profile when present; on first setup, detects a developer workspace from the project-root `dev/` directory. Prepares the application environment and, for `dev` installations, the isolated development environment/tools. Presents one unified setup flow; no developer-specific flag is required. |
+| `quantvex status` | Inspect readiness | Uses installation-manifest profile to determine whether development requirements apply. Checks stable release availability without installing. |
+| `quantvex doctor` | Diagnose installation | Runs common user diagnostics for every installation. For `dev` installations, also runs manifest-enabled source-quality and development-test checks. Replaces the public `verify` and `test` commands. |
+| `quantvex start` | Interact with the QuantVex Mind | Checks environment readiness first, then opens the interactive console connected to `quantvex_mind.quantvex.receive_prompt`. |
+| `quantvex update` | Update from production release | Available to user and developer installations. Downloads the latest official GitHub Release, validates its manifest and file inventory, creates a verified `pre_update_` backup under `data/backup/`, applies release-controlled files, reconciles dependencies, then updates the installation manifest. |
+| `quantvex update --main` | Developer-only update | Available only when `data/registration/installation.json` declares installation type `dev`. Uses GitHub `main`; normal user installations receive an explicit restriction message. |
 
 ### Current QV response limitation
 
@@ -70,17 +69,16 @@ QuantVex uses a shared `application/control_center/cli_experience.py` presentati
 
 ## 5. Verification record
 
-The following commands and behaviors have been exercised in the Windows Development/Testing workflow. The latest full suite result is **47 passed, 3 subtests passed**; Ruff lint, Ruff format check, and `git diff --check` pass:
+The following commands and behaviors have been exercised in the Windows Development workflow. The latest full suite result is **60 passed, 3 subtests passed**; Ruff lint, compilation, and git diff checks pass:
 
 | Command / check | Verification recorded |
 |---|---|
-| `quantvex setup` | Setup completed in a fresh Testing copy and prepared the project-managed environments. |
+| `quantvex setup` | Completed successfully on the current Development checkout; prepared application and development environments, verified readiness, and preserved developer launchers. |
 | `quantvex status` | Ran successfully in the fresh Testing copy. |
-| `quantvex verify` | Passed in Development and in the fresh Testing copy. |
-| `quantvex test` | Passed in Development and in the fresh Testing copy. The current Development suite result after removing deferred database code: **17 passed, 3 subtests passed**. |
+| `quantvex doctor` | Passed on the current Development checkout; ran common diagnostics, Ruff source checks, and pytest using the developer profile in the installation manifest. |
 | `quantvex start` | Interactive session tested: prompt accepted, QV returned `hi`, and `/exit` closed the session. |
 | Bare `quantvex` | Help behavior is implemented; it does not start QV. |
-| First-run launcher cleanup | Unit tests cover package cleanup even with ordinary Git metadata, preservation only with the explicit local development marker, and retention after failed verification. CLI and platform launchers share the same marker path. Fresh-ZIP end-to-end deletion remains a release-test item. |
+| First-run launcher cleanup | CLI and Windows/Linux launchers consistently identify developer workspaces through the project-root `dev/` directory. Unit tests cover developer launcher preservation, user-package cleanup, and retention after failed verification. Fresh-ZIP end-to-end deletion remains a release-test item. |
 
 **Platform scope:** The current bundled runtime is Windows. Linux/macOS launcher and runtime-layout handling exist in source, but matching bundled runtimes and platform-specific dependencies are not currently included and those platforms are not verified for setup completion.
 
@@ -105,7 +103,7 @@ git diff --check
 The CLI Experience implementation was verified on Windows on 2026-12-06:
 
 - `quantvex status`: passed; displayed application and development readiness without exposing internal paths.
-- `quantvex verify`: passed; verified bundled runtime, uv, application components/environments, and development tools.
+- `quantvex doctor`: passed on 2026-12-07 after Setup; common diagnostics, Ruff source checks, and the full development test suite all passed.
 - Pytest: **23 passed, 3 subtests passed**.
 - Ruff lint: passed for `application/control_center` and `dev/tests/test_cli.py`.
 - Ruff format check: passed for `application/control_center` and `dev/tests/test_cli.py`.

@@ -8,9 +8,11 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import urllib.error
 import urllib.request
+import uuid
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -340,13 +342,38 @@ def build_release_manifest(
 
 
 def create_backup(root: Path, data_root: Path) -> Path:
-    """Create a pre-update ZIP backup under Data/backup, excluding Data itself."""
-    if data_root.is_symlink() or not data_root.resolve().is_relative_to(root.resolve()):
+    """Create and fully verify a pre-update backup under Data/backup."""
+    root = root.resolve()
+    if data_root.is_symlink() or not data_root.resolve().is_relative_to(root):
         raise UpdateError("The Data directory must remain inside the QuantVex project.")
     backup_dir = data_root / "backup"
     backup_dir.mkdir(parents=True, exist_ok=True)
+
+    # Identify the exact pre-update state being protected. Prefer the actual
+    # checkout commit; use the persisted updater record for non-Git installs.
+    commit = _local_git_commit(root)
+    if not commit:
+        try:
+            from installation.manifest import read_manifest
+
+            saved_installation = read_manifest(
+                {"registration": data_root / "registration"}
+            ).get("installation", {})
+            commit = saved_installation.get("commit_id")
+        except (RuntimeError, OSError):
+            commit = None
+    if not commit:
+        commit = _read_update_state(data_root).get("installed_commit")
+    commit_id = (
+        "".join(
+            character for character in commit.lower() if character in "0123456789abcdef"
+        )[:12]
+        if isinstance(commit, str)
+        else ""
+    ) or "unknown"
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    backup_path = backup_dir / f"pre_update_{stamp}.zip"
+    unique_id = uuid.uuid4().hex[:8]
+    backup_path = backup_dir / (f"pre_update_{commit_id}_{stamp}_{unique_id}.zip")
     excluded = [
         "data",
         ".git",
@@ -362,23 +389,43 @@ def create_backup(root: Path, data_root: Path) -> Path:
         "*.pyc",
         "*.pyo",
     ]
+    source_files = list(_iter_backup_files(root, excluded))
+    expected = {
+        path.relative_to(root).as_posix(): (path.stat().st_size, _sha256(path))
+        for path in source_files
+    }
     try:
         with zipfile.ZipFile(
             backup_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=3
         ) as archive:
-            for path in _iter_backup_files(root, excluded):
-                relative = path.relative_to(root).as_posix()
-                archive.write(path, relative)
+            for path in source_files:
+                archive.write(path, path.relative_to(root).as_posix())
+
+        if not backup_path.is_file() or backup_path.stat().st_size == 0:
+            raise UpdateError("Pre-update backup could not be verified.")
+
+        with zipfile.ZipFile(backup_path) as archive:
+            if archive.testzip() is not None:
+                raise UpdateError("Pre-update backup verification failed.")
+            entries = {item.filename: item for item in archive.infolist()}
+            if set(entries) != set(expected):
+                raise UpdateError("Pre-update backup is incomplete.")
+            for relative, (size, digest) in expected.items():
+                item = entries[relative]
+                if item.file_size != size:
+                    raise UpdateError("Pre-update backup verification failed.")
+                content_hash = hashlib.sha256()
+                with archive.open(item) as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        content_hash.update(chunk)
+                if content_hash.hexdigest() != digest:
+                    raise UpdateError("Pre-update backup verification failed.")
     except (OSError, zipfile.BadZipFile) as exc:
         backup_path.unlink(missing_ok=True)
         raise UpdateError(f"Pre-update backup failed: {exc}") from exc
-    if not backup_path.is_file() or backup_path.stat().st_size == 0:
+    except UpdateError:
         backup_path.unlink(missing_ok=True)
-        raise UpdateError("Pre-update backup could not be verified.")
-    with zipfile.ZipFile(backup_path) as archive:
-        if archive.testzip() is not None:
-            backup_path.unlink(missing_ok=True)
-            raise UpdateError("Pre-update backup verification failed.")
+        raise
     return backup_path
 
 
@@ -523,7 +570,9 @@ def _ensure_venv_runtime(
         )
 
 
-def _reconcile_dependencies(root: Path, manifest: dict[str, Any]) -> None:
+def _reconcile_dependencies(
+    root: Path, manifest: dict[str, Any], *, development: bool = False
+) -> None:
     dependencies = manifest.get("dependencies", {})
     uv_relative = manifest.get("tools", {}).get("uv_path")
     if not uv_relative:
@@ -575,7 +624,7 @@ def _reconcile_dependencies(root: Path, manifest: dict[str, Any]) -> None:
 
     dev_lock = dependencies.get("development_lock")
     dev_dir = root / "dev"
-    if dev_lock and dev_dir.is_dir():
+    if development and dev_lock and dev_dir.is_dir():
         if base_python is None:
             raise UpdateError(
                 "The release manifest does not define its Python runtime."
@@ -667,29 +716,72 @@ def _write_update_state(
     os.replace(temporary, state_path)
 
 
-def check_for_update(layout: dict[str, Path]) -> None:
-    """Check release availability at application startup without installing."""
-    experience = _experience()
+def _local_git_commit(root: Path) -> str | None:
+    """Return the checked-out commit for a Git working tree, when available."""
+    git_metadata = root / ".git"
+    if not git_metadata.exists():
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--verify", "HEAD"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    commit = result.stdout.strip().lower()
+    if result.returncode != 0 or len(commit) != 40:
+        return None
+    return commit
+
+
+def report_available_release(layout: dict[str, Path]) -> None:
+    """Show a release notice in `quantvex status` only when one is available.
+
+    Network errors, missing releases and unreadable local metadata are silent:
+    status remains a local readiness report and never becomes an error screen.
+    This function only reads release metadata; it never downloads or installs.
+    """
     try:
         root = layout["root"].resolve()
         data_root = layout["data_root"]
         if data_root.is_symlink() or not data_root.resolve().is_relative_to(root):
-            raise UpdateError(
-                "The Data directory must remain inside the QuantVex project."
-            )
+            return
         policy_path = layout["environment"] / "manifests" / "update_manifest.json"
         policy = json.loads(policy_path.read_text(encoding="utf-8"))
         state = _read_update_state(data_root)
         installed = state.get("last_release_tag") or policy.get("release_version")
-        release = _request_json(f"{API_ROOT}/releases/latest", timeout=8)
+        if not isinstance(installed, str) or not installed:
+            return
+        release = _request_json(f"{API_ROOT}/releases/latest", timeout=5)
         latest = release.get("tag_name")
-        if isinstance(latest, str) and latest and latest != installed:
-            experience.warning(
-                f"A new QuantVex release is available: {latest}.",
-                next_step="Run 'quantvex update' when you are ready to install it.",
-            )
-    except (OSError, UpdateError, TypeError, ValueError) as exc:
-        experience.diagnostic(f"Release availability check skipped: {exc}")
+        if not isinstance(latest, str) or not latest or latest == installed:
+            return
+    except (OSError, UpdateError, TypeError, ValueError):
+        return
+
+    experience = _experience()
+    lines = [
+        "^  NEW QUANTVEX RELEASE AVAILABLE",
+        "",
+        f"Installed Version: {installed}",
+        f"Latest Version:    {latest}",
+        "",
+        "A new QuantVex release is available.",
+        "To update, run 'quantvex update' whenever you wish.",
+    ]
+    inner_width = max(map(len, lines))
+    border = f"+-{'-' * inner_width}-+"
+    framed_lines = [
+        border,
+        *(f"| {line.ljust(inner_width)} |" for line in lines),
+        border,
+    ]
+    experience.message("\n".join(framed_lines))
 
 
 def perform_update(layout: dict[str, Path], *, development: bool) -> int:
@@ -698,20 +790,57 @@ def perform_update(layout: dict[str, Path], *, development: bool) -> int:
     data_root = layout["data_root"]
     if data_root.is_symlink() or not data_root.resolve().is_relative_to(root):
         raise UpdateError("The Data directory must remain inside the QuantVex project.")
-    if development and not layout["dev_root"].is_dir():
+    from installation.manifest import (
+        build_manifest,
+        manifest_path,
+        read_manifest,
+        write_manifest,
+    )
+
+    install_path = manifest_path(layout)
+    try:
+        installation_manifest = (
+            read_manifest(layout) if install_path.is_file() else build_manifest(layout)
+        )
+    except RuntimeError as exc:
+        raise UpdateError(str(exc)) from exc
+    if development and installation_manifest["installation"]["type"] != "dev":
         raise UpdateError(
-            "'quantvex update --main' is available only when dev/ exists."
+            "'quantvex update --main' is available only for developer installations."
         )
 
     channel, commit, version = resolve_source(development=development)
     experience = _experience()
     state = _read_update_state(data_root)
-    if (
-        state.get("installed_channel") == channel
-        and state.get("installed_commit") == commit
-    ):
-        experience.success(f"QuantVex is already up to date ({version}).")
+
+    installed_commit = installation_manifest["installation"].get("commit_id")
+    if development:
+        installed_commit = _local_git_commit(root) or installed_commit
+        already_current = installed_commit == commit
+    else:
+        installed_release = installation_manifest["installation"].get("version")
+        if installed_release in (None, "", "unknown"):
+            installed_release = state.get("last_release_tag")
+        if installed_release in (None, "", "unknown"):
+            policy_path = layout["environment"] / "manifests" / "update_manifest.json"
+            try:
+                installed_policy = json.loads(policy_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise UpdateError(
+                    "The installed release information could not be verified."
+                ) from exc
+            installed_release = installed_policy.get("release_version")
+        already_current = installed_release == version
+
+    if already_current:
+        experience.success("QuantVex is already up to date.")
         return 0
+
+    # A verified recovery point is mandatory before downloading or applying
+    # any update payload. If backup creation/verification fails, stop here.
+    experience.section("Preparing QuantVex update")
+    backup = create_backup(root, data_root)
+    experience.success("A recovery backup has been created and verified.")
 
     commit_data = _request_json(f"{API_ROOT}/git/commits/{commit}")
     tree_sha = commit_data.get("tree", {}).get("sha")
@@ -729,10 +858,7 @@ def perform_update(layout: dict[str, Path], *, development: bool) -> int:
         and isinstance(entry.get("sha"), str)
     }
     experience.section("Updating QuantVex")
-    experience.message(
-        f"Update source: {'GitHub main' if development else 'latest official release'}"
-    )
-    experience.message(f"Target: {version}")
+    experience.message("A new update is available. Installing it now.")
 
     temp_parent = layout["environment"] / "temp"
     temp_parent.mkdir(parents=True, exist_ok=True)
@@ -787,12 +913,25 @@ def perform_update(layout: dict[str, Path], *, development: bool) -> int:
         if not manifest["files"]:
             raise UpdateError("The update manifest contains no managed files.")
 
-        data_root = layout["data_root"]
-        backup = create_backup(root, data_root)
-        experience.success(f"Pre-update backup created: {backup.relative_to(root)}")
         try:
             _apply_archive(extracted, root, manifest)
-            _reconcile_dependencies(root, manifest)
+            _reconcile_dependencies(
+                root,
+                manifest,
+                development=installation_manifest["installation"]["type"] == "dev",
+            )
+            updated_installation = {
+                "schema_version": installation_manifest["schema_version"],
+                "updated_at": datetime.now(UTC).isoformat(),
+                "installation": {
+                    **installation_manifest["installation"],
+                    "version": version,
+                    "commit_id": commit,
+                    "channel": channel,
+                },
+                "capabilities": installation_manifest.get("capabilities", {}),
+            }
+            write_manifest(layout, updated_installation)
         except Exception as exc:
             try:
                 _restore_backup(
@@ -810,6 +949,7 @@ def perform_update(layout: dict[str, Path], *, development: bool) -> int:
                         "dependencies": previous_policy.get("dependencies", {}),
                         "tools": previous_policy.get("tools", {}),
                     },
+                    development=installation_manifest["installation"]["type"] == "dev",
                 )
             except Exception as restore_error:  # noqa: BLE001 - restoration must catch any failure
                 raise UpdateError(
@@ -838,8 +978,8 @@ def perform_update(layout: dict[str, Path], *, development: bool) -> int:
                 "The update succeeded, but its local update record could not be saved."
             )
             experience.diagnostic(f"Update record write failed: {exc}")
-        experience.success(f"QuantVex updated successfully ({version}).")
-        experience.message(f"Backup retained at: {backup.relative_to(root)}")
+        experience.success("QuantVex updated successfully.")
+        experience.diagnostic(f"Verified recovery backup retained at: {backup}")
     return 0
 
 
@@ -854,12 +994,8 @@ def main(layout: dict[str, Path], *, development: bool = False) -> int:
         return perform_update(layout, development=development)
     except UpdateError as exc:
         if str(exc) == "No official QuantVex release is published yet.":
-            _experience().warning(
-                str(exc),
-                next_step=(
-                    "An official release can be installed after one is published."
-                ),
-            )
+            _experience().success("QuantVex is already up to date.")
+            return 0
         else:
             _experience().error(
                 "QuantVex could not be updated.",

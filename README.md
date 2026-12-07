@@ -50,11 +50,13 @@ QuantVex is actively being developed. Interfaces, architecture, and implementati
 
 ## CLI commands
 
-- `quantvex status` — inspect environment readiness.
-- `quantvex verify` — verify the managed environments and development tools.
-- `quantvex test` — run the development test suite in the isolated development environment.
-- `quantvex start` — check for a newer official release (notify only; never auto-install), then open an interactive console connected to QV. The current QV receiver is a verified placeholder; model connectivity and agent reasoning are not implemented yet. Type `/exit` or `/quit` to close the session.
-- `quantvex update` — update from the latest official GitHub Release.
-- `quantvex update --main` — update from GitHub `main`; available only when the project contains `dev/`.
+- `quantvex setup` — prepare the installed application. The implementation lives in `application/control_center/setup/`; root-level setup files are disposable first-run bootstrap shortcuts and are removed only after setup succeeds. The permanent CLI launcher remains at `application/control_center/quantvex.cmd`.
+- `quantvex status` — inspect environment readiness and notify about a newer stable release without installing it.
+- `quantvex doctor` — run diagnostics. Every installation receives user-facing checks; developer installations also run source-quality and development-test checks when those capabilities are enabled in the installation manifest.
+- `quantvex start` — open an interactive console connected to QV. The current QV receiver is a verified placeholder; model connectivity and agent reasoning are not implemented yet. Type `/exit` or `/quit` to close the session.
+- `quantvex update` — update from the latest official GitHub Release. Available to both user and developer installations.
+- `quantvex update --main` — developer-only update from GitHub `main`. A normal user installation receives an explicit restriction message and can still use `quantvex update` for stable releases.
 
-Both update commands create and verify a pre-update backup under `data/backup/` before changing release-controlled files. The update manifest protects `data/`, Git metadata, local virtual environments, development tools, caches, and other explicitly excluded local content. The updater reconciles application and development dependencies against the exact lock files included in the selected source.
+The installation manifest is stored at `data/registration/installation.json`. It records the installation type (`user` or `dev`), installed version, source commit ID, update channel (`release` or `main`), and enabled capabilities. Installation type and update channel are independent: developers can use stable releases, while only developer installations can use `--main`.
+
+Before an update, QuantVex creates and verifies a `pre_update_` backup under `data/backup/`. After the update and dependency reconciliation succeed, the installation manifest is atomically updated with the new version, commit ID, and channel. User data remains outside the release-managed update boundary.

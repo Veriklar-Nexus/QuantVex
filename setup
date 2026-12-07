@@ -48,8 +48,8 @@ fi
 "$PYTHON" "$CLI" setup
 SETUP_RESULT=$?
 
-# Keep launchers only in the explicitly marked local developer workspace.
-if [ "$SETUP_RESULT" -eq 0 ] && [ ! -f "$PROJECT_ROOT/.git/quantvex-development" ]; then
+# Keep launchers in developer workspaces, identified by the dev/ directory.
+if [ "$SETUP_RESULT" -eq 0 ] && [ ! -d "$PROJECT_ROOT/dev" ]; then
     rm -f "$PROJECT_ROOT/setup" "$PROJECT_ROOT/setup.cmd" "$PROJECT_ROOT/setup.ps1"
 fi
 

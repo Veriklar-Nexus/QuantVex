@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import platform
 import re
 import subprocess
@@ -179,6 +178,12 @@ def environment_is_valid(venv_python: Path, base_python: Path) -> tuple[bool, st
         return False, f"could not inspect environment: {exc}"
 
 
+def installation_type(layout: dict[str, Path]) -> str:
+    from installation.context import load_installation_context
+
+    return load_installation_context(layout).installation_type
+
+
 def inspect(layout: dict[str, Path]) -> dict[str, Any]:
     base_python = discover_base_python(layout["python_root"])
     uv_path = layout["uv"]
@@ -200,7 +205,7 @@ def inspect(layout: dict[str, Path]) -> dict[str, Any]:
             "valid": app_valid,
             "message": app_message,
         }
-        if layout["dev_root"].is_dir():
+        if installation_type(layout) == "dev":
             dev_valid, dev_message = environment_is_valid(
                 venv_python_path(layout["dev_venv"]), base_python
             )
@@ -221,13 +226,17 @@ def inspect(layout: dict[str, Path]) -> dict[str, Any]:
     return result
 
 
-def print_status(report: dict[str, Any]) -> None:
-    """Show concise readiness information without exposing internal paths."""
+def print_status(report: dict[str, Any], layout: dict[str, Path] | None = None) -> None:
+    """Show concise readiness and only announce an available official release."""
     ready = environment_ready_from_report(report)
     if ready:
         experience.status("QuantVex environment", "Ready", good=True)
     else:
         report_environment_not_ready()
+    if layout is not None and ready:
+        from update.updater import report_available_release
+
+        report_available_release(layout)
     if experience.developer_mode():
         experience.diagnostic(f"Project root: {report.get('root', 'unknown')}")
         for key in ("application_environment", "development_environment"):
@@ -344,6 +353,9 @@ def ensure_layout_directories(
         layout["application"] / "control_center" / "update",
         layout["application"] / "control_center" / "repair",
         layout["application"] / "control_center" / "diagnostics",
+        layout["application"] / "control_center" / "doctor",
+        layout["application"] / "control_center" / "start",
+        layout["application"] / "control_center" / "backup",
         layout["application"] / "control_center" / "setup",
         layout["environment"] / "manifests",
         layout["environment"] / "packages" / "cache",
@@ -361,21 +373,15 @@ def ensure_layout_directories(
 
 
 def cleanup_first_run_launchers(layout: dict[str, Path]) -> None:
-    """Remove ZIP-package bootstrap launchers after successful setup only.
+    """Remove ZIP-package bootstrap launchers after successful user setup only.
 
-    Keep launchers in a Git working tree so developers can continue using the
-    repository's setup entry points. Only the three known root-level bootstrap
-    files are eligible for removal; user data and application files are untouched.
+    Developer installations are identified by their project-root dev/
+    workspace, matching the shared installation-context detection rule.
+    Only known root-level bootstrap files are eligible for removal.
     """
     root = layout["root"]
-    # This marker lives inside the local Git metadata, never in a source archive
-    # or ordinary clone. Only explicitly designated developer workspaces keep
-    # the bootstrap launchers.
-    git_metadata = root / ".git"
-    development_marker = layout.get(
-        "development_marker", git_metadata / "quantvex-development"
-    )
-    if git_metadata.is_dir() and development_marker.is_file():
+    dev_root = layout.get("dev_root", root / "dev")
+    if dev_root.is_dir():
         return
 
     for name in ("setup", "setup.cmd", "setup.ps1"):
@@ -392,116 +398,10 @@ def cleanup_first_run_launchers(layout: dict[str, Path]) -> None:
 
 
 def setup(layout: dict[str, Path]) -> int:
-    """Prepare every environment applicable to this checkout in one flow."""
-    development = layout["dev_root"].is_dir()
-    ensure_layout_directories(layout, development=development)
+    """Delegate setup to the dedicated setup package."""
+    from setup import run_setup
 
-    experience.section("Preparing QuantVex")
-    experience.progress("Checking system requirements...")
-
-    base_python = discover_base_python(layout["python_root"])
-    if base_python is None:
-        raise RuntimeError(
-            "Sorry, QuantVex couldn't find its bundled Python runtime. "
-            "Please run 'quantvex verify' to inspect the installation."
-        )
-    if not layout["uv"].is_file():
-        raise RuntimeError(
-            "A required setup tool is missing. Please run 'quantvex verify' "
-            "to identify the issue."
-        )
-
-    experience.success(f"Python {python_details(base_python)['version']} detected.")
-    experience.success("Required tools are available.")
-
-    experience.progress("Preparing the QuantVex environment...")
-    ensure_environment(layout["uv"], base_python, layout["application_venv"])
-
-    if development:
-        ensure_environment(layout["uv"], base_python, layout["dev_venv"])
-        dev_lock = layout["dev_root"] / "requirements-dev.lock"
-        if not dev_lock.is_file():
-            raise RuntimeError(
-                "The development dependency lock is missing. "
-                "Please restore dev/requirements-dev.lock and run setup again."
-            )
-
-        dev_python = venv_python_path(layout["dev_venv"])
-        cache_dir = layout["dev_root"] / "tmp" / "uv-cache"
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        command_env = os.environ.copy()
-        command_env["UV_CACHE_DIR"] = str(cache_dir)
-        result = run(
-            [
-                str(layout["uv"]),
-                "pip",
-                "sync",
-                "--python",
-                str(dev_python),
-                str(dev_lock),
-            ],
-            check=False,
-            env=command_env,
-        )
-        if result.returncode:
-            raise RuntimeError(
-                "Sorry, the development tools couldn't be prepared. "
-                "Please check the setup output and try again."
-            )
-
-        git_metadata = layout["root"] / ".git"
-        pre_commit = tool_executable_path(
-            layout["dev_venv"]
-            / ("Scripts" if platform_key()[0] == "windows" else "bin"),
-            "pre-commit",
-        )
-        hook_config = layout["dev_root"] / ".pre-commit-config.yaml"
-        if git_metadata.exists() and pre_commit.is_file() and hook_config.is_file():
-            hook_cache = layout["dev_root"] / "tmp" / "pre-commit-cache"
-            hook_cache.mkdir(parents=True, exist_ok=True)
-            hook_env = os.environ.copy()
-            hook_env["PRE_COMMIT_HOME"] = str(hook_cache)
-            result = run(
-                [
-                    str(pre_commit),
-                    "install",
-                    "--config",
-                    str(hook_config),
-                    "--install-hooks",
-                ],
-                check=False,
-                env=hook_env,
-                cwd=layout["root"],
-            )
-            if result.returncode:
-                raise RuntimeError(
-                    "Development checks couldn't be prepared. "
-                    "Please review the setup output and try again."
-                )
-
-    write_runtime_registry(layout, base_python, development=development)
-    experience.success("QuantVex environment prepared.")
-    if development:
-        experience.success("Development capabilities are ready.")
-
-    experience.progress("Verifying your setup...")
-    if verify_application(layout, show_output=False) != 0:
-        raise RuntimeError(
-            "QuantVex setup needs attention. Please run 'quantvex verify' "
-            "to see which check needs attention."
-        )
-
-    # Bootstrap launchers are disposable only in extracted ZIP installations.
-    # Keep them in Git checkouts and retain them whenever setup/verification fails.
-    cleanup_first_run_launchers(layout)
-    experience.success("All verification checks passed.")
-    experience.section("You're all set!")
-    experience.message("QuantVex is ready to use.")
-    experience.message(
-        "Whenever you're ready, run 'quantvex start' "
-        "to interact with the QuantVex Mind."
-    )
-    return 0
+    return run_setup(layout)
 
 
 def verify_application(layout: dict[str, Path], *, show_output: bool = True) -> int:
@@ -521,7 +421,7 @@ def verify_application(layout: dict[str, Path], *, show_output: bool = True) -> 
         if not app_valid:
             environment_issues.append(f"Application environment: {app_message}")
 
-        if layout["dev_root"].is_dir():
+        if installation_type(layout) == "dev":
             dev_valid, dev_message = environment_is_valid(
                 venv_python_path(layout["dev_venv"]), base_python
             )
@@ -592,15 +492,15 @@ def verify_application(layout: dict[str, Path], *, show_output: bool = True) -> 
 
 def run_tests(layout: dict[str, Path]) -> int:
     """Run the development test suite with its isolated Python environment."""
+    if not environment_ready_from_report(inspect(layout)):
+        report_environment_not_ready()
+        return 2
+
     if not layout["dev_root"].is_dir():
         experience.error(
             "The test command is available only in an authorized development checkout.",
             next_step="Run this command from the QuantVex development project.",
         )
-        return 2
-
-    if not environment_ready_from_report(inspect(layout)):
-        report_environment_not_ready()
         return 2
 
     dev_python = venv_python_path(layout["dev_venv"])
@@ -651,53 +551,17 @@ def run_tests(layout: dict[str, Path]) -> int:
             "Some development tests did not pass.",
             next_step=(
                 "Review the failed test names, address the cause, then rerun "
-                "'quantvex test'."
+                "'quantvex doctor'."
             ),
         )
     return result.returncode
 
 
 def start_quantvex(layout: dict[str, Path]) -> int:
-    """Start the interactive console connected to the QuantVex prompt receiver."""
-    if not environment_ready_from_report(inspect(layout)):
-        report_environment_not_ready()
-        return 2
+    """Delegate startup to its dedicated lifecycle orchestrator."""
+    from start import run_start
 
-    root = str(layout["root"])
-    if root not in sys.path:
-        sys.path.insert(0, root)
-
-    try:
-        from quantvex_mind.quantvex import receive_prompt
-    except ImportError as exc:
-        experience.error(
-            "Sorry, QuantVex couldn't start right now.",
-            next_step="Please run 'quantvex verify' and try again.",
-            exc=exc,
-        )
-        return 1
-
-    from update.updater import check_for_update
-
-    check_for_update(layout)
-    experience.section("QuantVex Mind")
-    experience.message("Great! You are connected to the QuantVex Mind.")
-    experience.message("Type /exit or /quit whenever you are ready to finish.\n")
-    while True:
-        try:
-            prompt = input("You: ")
-        except (EOFError, KeyboardInterrupt):
-            experience.message("\nYour QuantVex session has ended.")
-            return 0
-
-        if prompt.strip().casefold() in {"/exit", "/quit"}:
-            experience.message("Your QuantVex session has ended.")
-            return 0
-        if not prompt.strip():
-            continue
-
-        response = receive_prompt(prompt)
-        experience.message(f"Intent Advisor: {response}\n")
+    return run_start(layout)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -708,17 +572,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "command",
         nargs="?",
-        choices=("setup", "status", "verify", "test", "start", "update"),
-        help=(
-            "setup, inspect status, verify readiness, run tests, start, "
-            "or update QuantVex"
-        ),
+        choices=("setup", "status", "doctor", "start", "update"),
+        help=("setup, inspect status, diagnose QuantVex, start, or update QuantVex"),
     )
     parser.add_argument(
         "--main",
         action="store_true",
         dest="update_main",
-        help="update from the GitHub main branch (requires dev/)",
+        help="developer-only: update from the GitHub main branch",
     )
     args = parser.parse_args(argv)
     if args.update_main and args.command != "update":
@@ -732,18 +593,28 @@ def main(argv: list[str] | None = None) -> int:
             experience.error(
                 "Sorry, we couldn't finish preparing QuantVex.",
                 next_step=(
-                    "Please run 'quantvex verify' to see what needs attention, "
+                    "Please run 'quantvex doctor' to see what needs attention, "
                     "then try 'quantvex setup' again."
                 ),
                 exc=sys.exc_info()[1],
             )
             return 1
     if args.command == "update":
-        from update.updater import main as run_update
+        if args.update_main and installation_type(layout) != "dev":
+            experience.error(
+                "The --main option is available only for developer installations.",
+                next_step="Run quantvex update to install the latest official release.",
+            )
+            return 2
+        # The bootstrap CLI uses only the standard library to enforce the
+        # environment-first rule before the updater can perform any I/O.
+        if not environment_ready_from_report(inspect(layout)):
+            report_environment_not_ready()
+            return 2
+
+        from update import run_update
 
         return run_update(layout, development=args.update_main)
-    if args.command == "test":
-        return run_tests(layout)
     if args.command == "start":
         return start_quantvex(layout)
     if args.command is None:
@@ -751,10 +622,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "status":
-        print_status(inspect(layout))
+        print_status(inspect(layout), layout)
         return 0
-    if args.command == "verify":
-        return verify_application(layout)
+    if args.command == "doctor":
+        from doctor import run_doctor
+
+        return run_doctor(layout)
     return 0
 
 

@@ -119,7 +119,43 @@ class QuantVexCliTests(unittest.TestCase):
                 environment / "Scripts" / "python.exe",
             )
 
-    def test_test_command_reports_only_failed_test_names(self) -> None:
+    def test_update_command_stops_before_updater_when_environment_is_not_ready(
+        self,
+    ) -> None:
+        layout = cli.resolve_layout()
+        with (
+            patch("cli.resolve_layout", return_value=layout),
+            patch("cli.inspect", return_value={}),
+            patch("cli.environment_ready_from_report", return_value=False),
+            patch("cli.report_environment_not_ready") as not_ready,
+            patch("update.updater.main") as updater_main,
+        ):
+            result = cli.main(["update", "--main"])
+
+        self.assertEqual(result, 2)
+        not_ready.assert_called_once()
+        updater_main.assert_not_called()
+
+    def test_status_does_not_check_release_before_environment_is_ready(self) -> None:
+        output = StringIO()
+        layout = cli.resolve_layout()
+        report = {
+            "root": str(PROJECT_ROOT),
+            "application_environment": {"valid": False},
+            "development_environment": None,
+        }
+        with (
+            patch("cli.environment_ready_from_report", return_value=False),
+            patch("update.updater.report_available_release") as release_check,
+            redirect_stdout(output),
+            redirect_stderr(output),
+        ):
+            cli.print_status(report, layout)
+
+        release_check.assert_not_called()
+        self.assertIn("QuantVex environment is not ready.", output.getvalue())
+
+    def test_internal_test_runner_reports_only_failed_test_names(self) -> None:
         layout = cli.resolve_layout()
         output = StringIO()
         result = subprocess.CompletedProcess(
@@ -158,7 +194,7 @@ class QuantVexCliTests(unittest.TestCase):
         self.assertNotIn("test_quantvex.py::", message)
         self.assertIn("What you can do:", message)
 
-    def test_verify_stops_after_environment_check_when_not_prepared(self) -> None:
+    def test_doctor_core_stops_after_environment_check_when_not_prepared(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             layout = {
@@ -174,6 +210,7 @@ class QuantVexCliTests(unittest.TestCase):
             with (
                 patch("cli.discover_base_python", return_value=root / "python.exe"),
                 patch("cli.environment_is_valid", return_value=(False, "not created")),
+                patch("cli.installation_type", return_value="user"),
                 patch(
                     "cli.Path.is_file",
                     side_effect=AssertionError("component checks must be skipped"),
@@ -195,7 +232,9 @@ class QuantVexCliTests(unittest.TestCase):
             self.assertNotIn("Application CLI:", message)
             self.assertNotIn("prompt receiver:", message)
 
-    def test_verify_checks_components_only_after_environment_is_ready(self) -> None:
+    def test_doctor_core_checks_components_only_after_environment_is_ready(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             layout = {
@@ -263,6 +302,8 @@ class QuantVexCliTests(unittest.TestCase):
             root = Path(temporary)
             dev = root / "dev"
             dev.mkdir()
+            (root / ".git").mkdir()
+            (root / ".git" / "quantvex-development").write_text("dev", encoding="utf-8")
             (dev / "requirements-dev.lock").touch()
             layout = {
                 "root": root,
@@ -281,13 +322,17 @@ class QuantVexCliTests(unittest.TestCase):
             completed = subprocess.CompletedProcess([], 0, stdout="", stderr="")
             output = StringIO()
             with (
-                patch("cli.ensure_layout_directories"),
-                patch("cli.discover_base_python", return_value=root / "python.exe"),
-                patch("cli.python_details", return_value={"version": "3.14.10"}),
-                patch("cli.ensure_environment") as prepare_environment,
-                patch("cli.run", return_value=completed),
-                patch("cli.write_runtime_registry"),
-                patch("cli.verify_application", return_value=0) as verify,
+                patch("setup.setup.ensure_layout_directories"),
+                patch(
+                    "setup.setup.discover_base_python", return_value=root / "python.exe"
+                ),
+                patch(
+                    "setup.setup.python_details", return_value={"version": "3.14.10"}
+                ),
+                patch("setup.setup.ensure_environment") as prepare_environment,
+                patch("setup.setup.run", return_value=completed),
+                patch("setup.setup.write_runtime_registry"),
+                patch("setup.setup.verify_application", return_value=0) as verify,
                 redirect_stdout(output),
             ):
                 result = cli.setup(layout)
@@ -320,12 +365,16 @@ class QuantVexCliTests(unittest.TestCase):
             layout["uv"].parent.mkdir(parents=True)
             layout["uv"].touch()
             with (
-                patch("cli.ensure_layout_directories"),
-                patch("cli.discover_base_python", return_value=root / "python.exe"),
-                patch("cli.python_details", return_value={"version": "3.14.10"}),
-                patch("cli.ensure_environment") as prepare_environment,
-                patch("cli.write_runtime_registry"),
-                patch("cli.verify_application", return_value=0) as verify,
+                patch("setup.setup.ensure_layout_directories"),
+                patch(
+                    "setup.setup.discover_base_python", return_value=root / "python.exe"
+                ),
+                patch(
+                    "setup.setup.python_details", return_value={"version": "3.14.10"}
+                ),
+                patch("setup.setup.ensure_environment") as prepare_environment,
+                patch("setup.setup.write_runtime_registry"),
+                patch("setup.setup.verify_application", return_value=0) as verify,
                 redirect_stdout(StringIO()),
             ):
                 result = cli.setup(layout)
@@ -357,13 +406,12 @@ class QuantVexCliTests(unittest.TestCase):
             self.assertTrue((root / "README.md").is_file())
             self.assertEqual((root / "data" / "user.txt").read_text(), "preserve")
 
-    def test_explicit_local_development_marker_keeps_setup_launchers(self) -> None:
+    def test_developer_directory_keeps_setup_launchers_without_git_marker(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            marker = root / ".git" / "quantvex-development"
-            marker.parent.mkdir()
-            marker.write_text("development checkout", encoding="utf-8")
-            layout = {"root": root}
+            dev_root = root / "dev"
+            dev_root.mkdir()
+            layout = {"root": root, "dev_root": dev_root}
             for name in ("setup", "setup.cmd", "setup.ps1"):
                 (root / name).write_text("bootstrap", encoding="utf-8")
 
@@ -398,6 +446,8 @@ class QuantVexCliTests(unittest.TestCase):
             root = Path(temporary)
             dev = root / "dev"
             dev.mkdir()
+            (root / ".git").mkdir()
+            (root / ".git" / "quantvex-development").write_text("dev", encoding="utf-8")
             (dev / "requirements-dev.lock").touch()
             layout = {
                 "root": root,
@@ -417,13 +467,17 @@ class QuantVexCliTests(unittest.TestCase):
                 (root / name).write_text("bootstrap", encoding="utf-8")
             completed = subprocess.CompletedProcess([], 0, stdout="", stderr="")
             with (
-                patch("cli.ensure_layout_directories"),
-                patch("cli.discover_base_python", return_value=root / "python.exe"),
-                patch("cli.python_details", return_value={"version": "3.14.10"}),
-                patch("cli.ensure_environment"),
-                patch("cli.run", return_value=completed),
-                patch("cli.write_runtime_registry"),
-                patch("cli.verify_application", return_value=1),
+                patch("setup.setup.ensure_layout_directories"),
+                patch(
+                    "setup.setup.discover_base_python", return_value=root / "python.exe"
+                ),
+                patch(
+                    "setup.setup.python_details", return_value={"version": "3.14.10"}
+                ),
+                patch("setup.setup.ensure_environment"),
+                patch("setup.setup.run", return_value=completed),
+                patch("setup.setup.write_runtime_registry"),
+                patch("setup.setup.verify_application", return_value=1),
                 redirect_stdout(StringIO()),
                 self.assertRaises(RuntimeError),
             ):
@@ -450,6 +504,30 @@ class QuantVexCliTests(unittest.TestCase):
         cli.experience.message("✓ Ready.", stream=legacy_stream)
         legacy_stream.flush()
         self.assertEqual(buffer.getvalue().decode("cp1252").strip(), "[OK] Ready.")
+
+    def test_removed_commands_are_not_public_and_doctor_is_available(self) -> None:
+        output = StringIO()
+        with redirect_stdout(output), self.assertRaises(SystemExit) as raised:
+            cli.main(["--help"])
+        self.assertEqual(raised.exception.code, 0)
+        help_text = output.getvalue()
+        self.assertIn("doctor", help_text)
+        self.assertNotIn("verify", help_text)
+        self.assertNotIn("test", help_text)
+
+    def test_user_install_gets_clear_message_for_main_update(self) -> None:
+        layout = cli.resolve_layout()
+        output = StringIO()
+        with (
+            patch("cli.resolve_layout", return_value=layout),
+            patch("cli.installation_type", return_value="user"),
+            redirect_stdout(output),
+            redirect_stderr(output),
+        ):
+            result = cli.main(["update", "--main"])
+        self.assertEqual(result, 2)
+        self.assertIn("available only for developer installations", output.getvalue())
+        self.assertIn("quantvex update", output.getvalue())
 
 
 if __name__ == "__main__":

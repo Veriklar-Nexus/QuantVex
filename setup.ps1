@@ -9,9 +9,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot "README.md")) -or
 & $Launcher setup
 $SetupResult = $LASTEXITCODE
 
-# Keep launchers only in the explicitly marked local developer workspace.
-$DevelopmentMarker = Join-Path $ProjectRoot ".git\quantvex-development"
-if ($SetupResult -eq 0 -and -not (Test-Path -LiteralPath $DevelopmentMarker)) {
+# Keep launchers in developer workspaces, identified by the dev/ directory.
+$DevelopmentWorkspace = Join-Path $ProjectRoot "dev"
+if ($SetupResult -eq 0 -and -not (Test-Path -LiteralPath $DevelopmentWorkspace -PathType Container)) {
     foreach ($Name in @("setup", "setup.cmd", "setup.ps1")) {
         $Path = Join-Path $ProjectRoot $Name
         if (Test-Path -LiteralPath $Path) {

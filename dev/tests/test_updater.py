@@ -19,6 +19,30 @@ from update import updater  # noqa: E402
 
 
 class QuantVexUpdaterTests(unittest.TestCase):
+    def _write_dev_installation(self, data_root: Path, commit: str = "b" * 40) -> None:
+        registration = data_root / "registration"
+        registration.mkdir(parents=True, exist_ok=True)
+        (registration / "installation.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "installation": {
+                        "type": "dev",
+                        "version": "1.0.0",
+                        "commit_id": commit,
+                        "channel": "main",
+                    },
+                    "capabilities": {
+                        "user_diagnostics": True,
+                        "developer_diagnostics": True,
+                        "development_tests": True,
+                        "source_quality_checks": True,
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
     def test_manifest_inventories_files_directories_symbols_and_config(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -72,10 +96,16 @@ class QuantVexUpdaterTests(unittest.TestCase):
             (root / "dev" / ".venv").mkdir(parents=True)
             (root / "dev" / ".venv" / "state").write_text("venv", encoding="utf-8")
 
-            backup = updater.create_backup(root, data)
+            commit = "1ec9cdf99be0877afb2fb8e9f2d21b571577cc34"
+            with patch.object(updater, "_local_git_commit", return_value=commit):
+                backup = updater.create_backup(root, data)
 
             self.assertTrue(backup.is_file())
             self.assertEqual(backup.parent, data / "backup")
+            self.assertRegex(
+                backup.name,
+                r"^pre_update_1ec9cdf99be0_\d{8}_\d{6}_\d{6}_[0-9a-f]{8}\.zip$",
+            )
             with zipfile.ZipFile(backup) as archive:
                 names = set(archive.namelist())
             self.assertIn("application/core.py", names)
@@ -158,6 +188,7 @@ class QuantVexUpdaterTests(unittest.TestCase):
             (application / "core.py").write_text("old", encoding="utf-8")
             data = root / "data"
             (data / "settings").mkdir(parents=True)
+            self._write_dev_installation(data)
             (data / "settings" / "user.json").write_text("user", encoding="utf-8")
             dev = root / "dev"
             dev.mkdir()
@@ -208,20 +239,28 @@ class QuantVexUpdaterTests(unittest.TestCase):
                     },
                 ],
             }
+            request_count = 0
+
+            def request_json(_url: str) -> dict:
+                nonlocal request_count
+                # The verified backup must exist before any update metadata is
+                # fetched, not merely before the archive is applied.
+                backups = list((data / "backup").glob("pre_update_*.zip"))
+                self.assertEqual(len(backups), 1)
+                request_count += 1
+                return (
+                    {"tree": {"sha": "f" * 40}}
+                    if request_count == 1
+                    else trusted_tree_response
+                )
+
             with (
                 patch.object(
                     updater,
                     "resolve_source",
                     return_value=("main", "c" * 40, "cccccccccccc"),
                 ),
-                patch.object(
-                    updater,
-                    "_request_json",
-                    side_effect=[
-                        {"tree": {"sha": "f" * 40}},
-                        trusted_tree_response,
-                    ],
-                ),
+                patch.object(updater, "_request_json", side_effect=request_json),
                 patch.object(updater, "_download_archive", side_effect=make_archive),
                 patch.object(updater, "_reconcile_dependencies"),
             ):
@@ -285,6 +324,100 @@ class QuantVexUpdaterTests(unittest.TestCase):
             self.assertEqual(run.call_count, 2)
             self.assertIn("--clear", run.call_args_list[1].args[0])
 
+    def test_release_update_without_published_release_reports_current(self) -> None:
+        output = __import__("io").StringIO()
+        with (
+            patch.object(
+                updater,
+                "perform_update",
+                side_effect=updater.UpdateError(
+                    "No official QuantVex release is published yet."
+                ),
+            ),
+            patch.object(
+                updater, "_experience", return_value=__import__("cli_experience")
+            ),
+            patch("sys.stdout", output),
+        ):
+            result = updater.main({"root": Path(".")})
+
+        self.assertEqual(result, 0)
+        self.assertEqual(output.getvalue().strip(), "✓ QuantVex is already up to date.")
+
+    def test_main_update_reports_current_checkout_without_creating_backup(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data = root / "data"
+            data.mkdir()
+            self._write_dev_installation(data, commit="f" * 40)
+            dev = root / "dev"
+            dev.mkdir()
+            layout = {
+                "root": root,
+                "dev_root": dev,
+                "environment": root / "application" / "environment",
+                "data_root": data,
+            }
+            output = __import__("io").StringIO()
+            commit = "f" * 40
+            with (
+                patch.object(
+                    updater,
+                    "resolve_source",
+                    return_value=("main", commit, commit[:12]),
+                ),
+                patch.object(updater, "_local_git_commit", return_value=commit),
+                patch.object(updater, "create_backup") as create_backup,
+                patch.object(updater, "_request_json") as request_json,
+                patch.object(
+                    updater, "_experience", return_value=__import__("cli_experience")
+                ),
+                patch("sys.stdout", output),
+            ):
+                result = updater.perform_update(layout, development=True)
+
+            self.assertEqual(result, 0)
+            self.assertEqual(
+                output.getvalue().strip(), "✓ QuantVex is already up to date."
+            )
+            create_backup.assert_not_called()
+            request_json.assert_not_called()
+
+    def test_update_stops_if_pre_update_backup_cannot_be_verified(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data = root / "data"
+            data.mkdir()
+            self._write_dev_installation(data)
+            dev = root / "dev"
+            dev.mkdir()
+            layout = {
+                "root": root,
+                "dev_root": dev,
+                "environment": root / "application" / "environment",
+                "data_root": data,
+            }
+            with (
+                patch.object(
+                    updater,
+                    "resolve_source",
+                    return_value=("main", "a" * 40, "aaaaaaaaaaaa"),
+                ),
+                patch.object(updater, "_local_git_commit", return_value="b" * 40),
+                patch.object(
+                    updater,
+                    "create_backup",
+                    side_effect=updater.UpdateError("backup verification failed"),
+                ),
+                patch.object(updater, "_request_json") as request_json,
+            ):
+                with self.assertRaisesRegex(
+                    updater.UpdateError, "backup verification failed"
+                ):
+                    updater.perform_update(layout, development=True)
+
+            request_json.assert_not_called()
+
     def test_main_update_state_preserves_last_official_release(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             data = Path(temporary)
@@ -299,31 +432,82 @@ class QuantVexUpdaterTests(unittest.TestCase):
             self.assertEqual(state["installed_channel"], "main")
             self.assertEqual(state["installed_version"], "e" * 12)
 
-    def test_startup_check_notifies_without_installing(self) -> None:
+    def test_status_shows_release_block_only_when_new_release_exists(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             manifests = root / "application" / "environment" / "manifests"
             manifests.mkdir(parents=True)
             (manifests / "update_manifest.json").write_text(
-                json.dumps({"release_version": "v_0.01"}), encoding="utf-8"
+                json.dumps({"release_version": "v1.0.0"}), encoding="utf-8"
             )
             layout = {
                 "root": root,
                 "environment": root / "application" / "environment",
                 "data_root": root / "data",
             }
+            output = __import__("io").StringIO()
             with (
                 patch.object(
                     updater,
                     "_request_json",
-                    return_value={"tag_name": "v_0.02"},
+                    return_value={"tag_name": "v1.1.0"},
                 ) as request,
-                patch.object(updater._experience(), "warning") as warning,
+                patch.object(
+                    updater, "_experience", return_value=__import__("cli_experience")
+                ),
+                patch("sys.stdout", output),
             ):
-                updater.check_for_update(layout)
+                updater.report_available_release(layout)
             request.assert_called_once()
-            warning.assert_called_once()
-            self.assertFalse((root / "application" / "core.py").exists())
+            message = output.getvalue()
+            self.assertIn("^  NEW QUANTVEX RELEASE AVAILABLE", message)
+            self.assertIn("Installed Version: v1.0.0", message)
+            self.assertIn("Latest Version:    v1.1.0", message)
+            self.assertIn("A new QuantVex release is available.", message)
+            self.assertIn(
+                "To update, run 'quantvex update' whenever you wish.", message
+            )
+            self.assertNotIn("Update Status", message)
+
+    def test_status_hides_release_block_when_already_current(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifests = root / "application" / "environment" / "manifests"
+            manifests.mkdir(parents=True)
+            (manifests / "update_manifest.json").write_text(
+                json.dumps({"release_version": "v1.1.0"}), encoding="utf-8"
+            )
+            layout = {
+                "root": root,
+                "environment": root / "application" / "environment",
+                "data_root": root / "data",
+            }
+            with patch.object(
+                updater, "_request_json", return_value={"tag_name": "v1.1.0"}
+            ):
+                with patch.object(updater._experience(), "section") as section:
+                    updater.report_available_release(layout)
+            section.assert_not_called()
+
+    def test_status_silently_skips_release_check_when_network_unavailable(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifests = root / "application" / "environment" / "manifests"
+            manifests.mkdir(parents=True)
+            (manifests / "update_manifest.json").write_text(
+                json.dumps({"release_version": "v1.0.0"}), encoding="utf-8"
+            )
+            layout = {
+                "root": root,
+                "environment": root / "application" / "environment",
+                "data_root": root / "data",
+            }
+            with patch.object(
+                updater, "_request_json", side_effect=updater.UpdateError("offline")
+            ):
+                with patch.object(updater._experience(), "section") as section:
+                    updater.report_available_release(layout)
+            section.assert_not_called()
 
     def test_main_update_requires_dev_before_contacting_github(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -336,7 +520,7 @@ class QuantVexUpdaterTests(unittest.TestCase):
             }
             with patch.object(updater, "resolve_source") as resolve:
                 with self.assertRaisesRegex(
-                    updater.UpdateError, "only when dev/ exists"
+                    updater.UpdateError, "only for developer installations"
                 ):
                     updater.perform_update(layout, development=True)
             resolve.assert_not_called()
