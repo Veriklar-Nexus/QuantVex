@@ -1,62 +1,127 @@
 # QuantVex
 
-**One vision. Multiple minds. Unlimited possibilities.**
+**Experimental modular AI agent platform — under active development**
 
-## AI Is Powerful. But Is It Working for You?
+> QuantVex is not yet a ready-to-use product. Model connectivity and agent reasoning are not implemented, and the current CLI receiver is a verified placeholder.
 
-AI is becoming more capable every day. But access to powerful AI is only part of the opportunity. The bigger question is whether AI can understand what matters to you, adapt to your requirements, and work in the way your goals demand.
+QuantVex aims to become an independent agent platform between people and external AI model providers. Its planned role is to understand requests, plan work, coordinate specialized capabilities, and support personal workflows.
 
-Most AI experiences are built for general-purpose conversations or specific domains. We believe the next step is more personal: AI that understands context, works with your requirements, and brings the right specialized intelligence together to help you get things done.
+## Why contribute
 
-## Our Vision
+We are looking for contributors who want to help build an open AI-agent platform from an early stage.
 
-**QuantVex is a custom AI agent with multiple minds - designed around people, their needs, and the way they work.**
+We especially need help with:
 
-We are exploring a different approach to AI: bringing specialized capabilities together under one coordinated experience, so the system can adapt to the task instead of forcing every task into the same way of working.
+- Cross-platform bootstrap and Python runtime discovery
+- Agent lifecycle and provider-neutral interfaces
+- CLI implementation and diagnostics
+- Automated tests and continuous integration
+- Architecture and technical documentation
+- Review of security and update workflows
 
-We are building this vision step by step. We distinguish what exists today from what we are still working towards; the ideas described here are a direction, not a claim that every capability is already available.
-
-## Be Part of the Journey
-
-We welcome curious minds, builders, researchers, and innovators who want to explore what AI can become. If you share this vision, we would love to connect and build something meaningful together.
-
----
-## What is QuantVex?
-
-QuantVex is being developed as an independent agent platform that sits between a user and external AI model providers. Its intended role is to understand requests, plan work, coordinate specialist agents and tools when needed, and return useful, evidence-based results.
-
-The product is being built progressively: first a small, complete working agent; then domain-specialist execution, controlled model and tool allocation, optional capabilities, and broader integrations. The long-term vision is modular and multi-domain, but the current codebase is still at its foundation stage.
-
-## Setup
-
-QuantVex uses **one root-level bootstrap file**: `setup.cmd`. It is a single hybrid script, not a Windows-only executable: the file extension does not stop a POSIX shell from interpreting its POSIX section.
-
-- Windows Command Prompt: `setup.cmd`
-- Windows PowerShell: `.\setup.cmd` (use the explicit path)
-- Linux/macOS terminal: `sh ./setup.cmd`
-
-Windows runs the CMD section; Linux/macOS run the POSIX section by passing the same file to `sh`. The current bundled Python runtime and application dependencies target Windows. On Linux/macOS, the bootstrap requires Python 3.13 or newer, but a complete native installation is not yet supported or verified. The permanent setup implementation remains under `application/control_center/`.
-
-On a fresh ZIP download or Git clone, setup runs inside the downloaded project directory. It never moves project files, the .git folder, or sibling folders into the parent directory. The bootstrap removes only itself after successful first-time setup; if setup fails, it remains available for retry. Existing installations run setup in place and keep the bootstrap.
-
-## Licensing and public release
-
-QuantVex is intended to have a usable open-source basic edition, but its license, contribution terms, and public/private source boundary have not yet been finalized. This development repository is not a public release package. No license is granted by this README; do not assume that the code is available for reuse or redistribution until an explicit license is added.
+Before proposing a substantial contribution, read the [contribution guide](CONTRIBUTING.md) and join the relevant repository Discussion.
 
 ## Project status
 
-QuantVex is actively being developed. Interfaces, architecture, and implementation details may change. Do not rely on this repository as a stable API or production deployment.
+QuantVex is in pre-alpha development. Interfaces, architecture, and implementation details may change.
 
+| Area | Current state | Development direction |
+|---|---|---|
+| Bootstrap | A root-level `setup.cmd` exists; Windows runtime and dependencies are currently bundled | Reliable relocation and cross-platform runtime discovery |
+| CLI | Setup, status, doctor, start, and update workflows exist | More complete commands and stable interfaces |
+| Interactive console | Connected to a verified placeholder receiver | Real model connectivity and agent reasoning |
+| Agent coordination | Early implementation and architecture are under development | Request planning and specialized agent coordination |
+| External providers | Not implemented | Provider-neutral adapters and configuration |
+| Updates | Verified stable-release and source update workflows exist | Broader testing and release packaging |
+
+Do not rely on QuantVex as a stable API or production deployment.
+
+## How to contribute
+
+Start with one of these concrete areas:
+
+- `help wanted` — collaborate on a scoped feature or implementation
+- `good first issue` — begin with a small, reviewable contribution
+- [Bootstrap challenge](../../discussions/1) — help design and test portable runtime discovery
+- [Architecture discussions](../../discussions) — propose interfaces and implementation approaches
+
+Useful first contributions include:
+
+- Testing the bootstrap on Windows, Linux, or macOS
+- Documenting runtime and architecture detection rules
+- Adding bootstrap failure cases and diagnostics
+- Defining provider and agent interfaces
+- Adding unit tests for CLI workflows
+- Improving setup and architecture documentation
+- Adding cross-platform CI smoke tests
+
+For substantial work, open a Discussion before implementation so maintainers can align scope and design.
+
+## Development setup
+
+The repository currently provides a Windows-focused bundled runtime. Linux and macOS launch through a POSIX section of `setup.cmd`, but runtime and dependency support for those platforms is not complete.
+
+### Source checkout
+
+```text
+setup.cmd
+```
+
+On Windows Command Prompt:
+
+```cmd
+setup.cmd
+```
+
+On Windows PowerShell:
+
+```powershell
+.\setup.cmd
+```
+
+On Linux or macOS:
+
+```sh
+sh ./setup.cmd
+```
+
+The bootstrap runs inside the downloaded project directory. It does not move project files or the `.git` directory.
+
+### Developer tooling
+
+Development configuration lives in [`dev/`](dev/), including Ruff, pytest configuration, and the development requirements lock file.
+
+Run development commands from the repository root. See [`dev/CLI_COMMANDS.md`](dev/CLI_COMMANDS.md) for the current CLI command specification and [`dev/pyproject.toml`](dev/pyproject.toml) for tool configuration.
+
+## Repository layout
+
+```text
+application/    Application implementation, runtime, and control center
+quantvex_mind/  Core agent and model-facing implementation
+dev/            Developer configuration and tests
+setup.cmd       Project bootstrap entry point
+```
 
 ## CLI commands
 
-- `quantvex setup` — prepare the installed application. The implementation lives in `application/control_center/setup/`; the root-level setup.cmd bootstrap is removed only after first-run setup succeeds. The permanent CLI launcher remains at `application/control_center/quantvex.cmd`.
-- `quantvex status` — inspect environment readiness and notify about a newer stable release without installing it.
-- `quantvex doctor` — run diagnostics. Every installation receives user-facing checks; developer installations also run source-quality and development-test checks when those capabilities are enabled in the installation manifest.
-- `quantvex start` — open an interactive console connected to QV. The current QV receiver is a verified placeholder; model connectivity and agent reasoning are not implemented yet. Type `/exit` or `/quit` to close the session.
-- `quantvex update` — update from the latest official GitHub Release. Available to both user and developer installations.
-- `quantvex update --main` — developer-only update from GitHub `main`. A normal user installation receives an explicit restriction message and can still use `quantvex update` for stable releases.
+- `quantvex setup` — prepare the installed application
+- `quantvex status` — inspect environment readiness and notify about a newer stable release
+- `quantvex doctor` — run diagnostics
+- `quantvex start` — open an interactive console connected to the current placeholder receiver
+- `quantvex update` — update from the latest official GitHub Release
+- `quantvex update --main` — source update from `main` for developer installations
 
-The installation manifest is stored at `data/registration/installation.json`. It records the installation type (`user` or `dev`), installed version, source commit ID, update channel (`release` or `main`), and enabled capabilities. Installation type and update channel are independent: developers can use stable releases, while only developer installations can use `--main`.
+The complete command specification is maintained in [`dev/CLI_COMMANDS.md`](dev/CLI_COMMANDS.md).
 
-Before an update, QuantVex creates and verifies a `pre_update_` backup under `data/backup/`. After the update and dependency reconciliation succeed, the installation manifest is atomically updated with the new version, commit ID, and channel. User data remains outside the release-managed update boundary.
+## Licensing and contribution terms
+
+QuantVex's public license and contribution terms have not yet been finalized. The source boundary and license for contributions should be confirmed before this repository is used for redistributable work or substantial third-party contributions.
+
+For questions about proposed contributions that may affect licensing or ownership, discuss them before opening a pull request.
+
+## Join the development
+
+- Read [CONTRIBUTING.md](CONTRIBUTING.md)
+- Review open [issues](../../issues)
+- Join [Discussions](../../discussions)
+- Start with the [universal bootstrap discussion](../../discussions/1)

@@ -1,0 +1,35 @@
+name: contribution
+
+description: File-scope, testable work that does not require open-ended product use decisions
+
+title: "[Contributing] <short task title>"
+labels: ["help wanted"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template for concrete implementation work. For major architecture proposals, start a Discussion instead.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Task goal
+      description: What should change, and why does it help development?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Describe observable results that can be reviewed and tested.
+    validations:
+      required: true
+  - type: textarea
+    id: testing
+    attributes:
+      label: Testing or platform evidence
+      description: Which operating systems or architectures should be covered?
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and limitations
+      description: What is intentionally not included?
