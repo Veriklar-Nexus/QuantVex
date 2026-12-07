@@ -29,15 +29,15 @@ The product is being built progressively: first a small, complete working agent;
 
 ## Setup
 
-Run the project-local setup launcher from the QuantVex project directory:
+QuantVex uses **one root-level bootstrap file**: `setup.cmd`. It is a single hybrid script, not a Windows-only executable: the file extension does not stop a POSIX shell from interpreting its POSIX section.
 
-- Windows Command Prompt: `setup`
-- Windows PowerShell: `.\setup.ps1`
-- Linux/macOS shell: `./setup`
+- Windows Command Prompt: `setup.cmd`
+- Windows PowerShell: `.\setup.cmd` (use the explicit path)
+- Linux/macOS terminal: `sh ./setup.cmd`
 
-The launchers call the permanent QuantVex setup CLI and do not require a global PATH entry, administrator access, or changes to a shell profile. PowerShell may already define a `setup` command (for example, Pester); in that case use `.\setup.ps1` to select the project launcher explicitly.
+Windows runs the CMD section; Linux/macOS run the POSIX section by passing the same file to `sh`. The current bundled Python runtime and application dependencies target Windows. On Linux/macOS, the bootstrap requires Python 3.13 or newer, but a complete native installation is not yet supported or verified. The permanent setup implementation remains under `application/control_center/`.
 
-The current source package includes the Windows CPython runtime. Linux/macOS launchers and runtime-layout handling are implemented, but matching bundled runtimes and platform-specific dependencies must be included and tested before setup can complete on those systems.
+On a fresh ZIP download or Git clone, the bootstrap safely relocates project contents to the selected parent directory, preserving hidden Git metadata and refusing destination collisions. It removes itself only after successful setup. If setup fails, the bootstrap and recovery marker remain so setup can be retried. Existing installations run setup in place and keep the bootstrap.
 
 ## Licensing and public release
 
@@ -50,7 +50,7 @@ QuantVex is actively being developed. Interfaces, architecture, and implementati
 
 ## CLI commands
 
-- `quantvex setup` — prepare the installed application. The implementation lives in `application/control_center/setup/`; root-level setup files are disposable first-run bootstrap shortcuts and are removed only after setup succeeds. The permanent CLI launcher remains at `application/control_center/quantvex.cmd`.
+- `quantvex setup` — prepare the installed application. The implementation lives in `application/control_center/setup/`; the root-level setup.cmd bootstrap is removed only after first-run setup succeeds. The permanent CLI launcher remains at `application/control_center/quantvex.cmd`.
 - `quantvex status` — inspect environment readiness and notify about a newer stable release without installing it.
 - `quantvex doctor` — run diagnostics. Every installation receives user-facing checks; developer installations also run source-quality and development-test checks when those capabilities are enabled in the installation manifest.
 - `quantvex start` — open an interactive console connected to QV. The current QV receiver is a verified placeholder; model connectivity and agent reasoning are not implemented yet. Type `/exit` or `/quit` to close the session.

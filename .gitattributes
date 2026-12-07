@@ -13,3 +13,4 @@
 *.dll binary
 *.pyd binary
 *.zip binary
+setup.cmd text eol=lf

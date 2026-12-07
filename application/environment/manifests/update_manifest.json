@@ -10,9 +10,7 @@
     "SECURITY.md",
     ".gitattributes",
     ".gitignore",
-    "setup.cmd",
-    "setup",
-    "setup.ps1"
+    "setup.cmd"
   ],
   "exclude_paths": [
     "setup.cmd",
@@ -32,9 +30,7 @@
     "*.pyc",
     "*.pyo",
     "QuantVex_Vision.md",
-    "QuantVex_Development.md",
-    "setup",
-    "setup.ps1"
+    "QuantVex_Development.md"
   ],
   "runtime": {
     "python_version": "3.14.10",

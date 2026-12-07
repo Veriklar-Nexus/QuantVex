@@ -4,27 +4,23 @@
 
 **Status:** Development reference â€” not release documentation. Update this file whenever a CLI command, launcher, or user-visible behavior changes. Record platform-specific verification separately; do not describe an untested platform as supported.
 
-## 1. First-time setup launchers
+## 1. First-time setup bootstrap
 
-Run the launcher from the QuantVex project directory. These are first-run bootstrap entry points, not the permanent CLI.
+QuantVex has exactly **one root-level bootstrap file**: `setup.cmd`. It is a hybrid script with a native Windows CMD section and a POSIX shell section. The `.cmd` suffix is only the filename; it does not prevent POSIX shells from reading the same file.
 
-| Platform / shell | Command | Role |
-|---|---|---|
-| Windows Command Prompt | `setup` | Starts first-time setup through the Windows command launcher. |
-| Windows PowerShell | `.\setup.ps1` | Explicitly runs the project PowerShell launcher. |
-| Linux/macOS shell | `./setup` | Starts setup through the POSIX launcher. |
+| Platform / shell | Command |
+|---|---|
+| Windows Command Prompt | `setup.cmd` |
+| Windows PowerShell | `./setup.cmd` |
+| Linux/macOS terminal | `sh ./setup.cmd` |
 
-PowerShell can resolve `setup` to another command (for example, Pester). Use `.\setup.ps1` to explicitly select the project launcher.
+On Windows, CMD executes the Windows section. On Linux/macOS, explicitly pass the same file to `sh` to execute its POSIX section; it is not a native double-click launcher on those systems. The POSIX bootstrap requires Python 3.13 or newer. The bundled runtime and application dependencies currently target Windows, so complete native Linux/macOS installation is not yet supported or verified.
 
-### First-run cleanup behavior
+### First-run cleanup and recovery
 
-On first-time setup, when no installation manifest existed before Setup began, QuantVex removes these root-level bootstrap launchers only after setup and verification succeed:
+A fresh ZIP download or Git clone is relocated to its parent directory. Hidden Git metadata is preserved and destination collisions are rejected before files are moved. A local marker records an interrupted first-run relocation. The single `setup.cmd` bootstrap removes itself only after setup succeeds. If setup fails, the source copy, retryable destination bootstrap, and marker remain; running the destination `setup.cmd` retries setup in place and then cleans up the source folder. Existing installations with an installation manifest run setup in place and retain the bootstrap.
 
-- `setup`
-- `setup.cmd`
-- `setup.ps1`
-
-The three bootstrap launchers remain in the Development source project and are tracked in the repository. A fresh Developer or User download removes all three only after setup and verification succeed. The decision depends only on whether the installation manifest existed before Setup began; it does not depend on the dev/ directory, Git metadata, or a local marker. Existing installations retain their launchers, and failed setup retains them for recovery. The permanent CLI under `application/control_center/` remains.
+The permanent CLI under `application/control_center/` remains after bootstrap cleanup.
 
 ## 2. Permanent CLI launcher
 
@@ -40,7 +36,7 @@ The documented user-facing command name is `quantvex`. Where that command is ava
 .\application\control_center\quantvex.cmd status
 ```
 
-The permanent CLI remains after first-run setup launchers are removed. The setup implementation is in `application/control_center/setup/`; `quantvex setup` remains a permanent CLI command and does not depend on the root bootstrap shortcuts.
+The permanent CLI remains after the first-run setup bootstrap is removed. The setup implementation is in `application/control_center/setup/`; `quantvex setup` remains a permanent CLI command and does not depend on the root bootstrap file.
 
 ## 3. Implemented CLI commands
 
@@ -69,7 +65,7 @@ QuantVex uses a shared `application/control_center/cli_experience.py` presentati
 
 ## 5. Verification record
 
-The following commands and behaviors have been exercised in the Windows Development workflow. The latest full suite result is **65 passed, 8 subtests passed**; Ruff lint, compilation, and git diff checks pass:
+The following commands and behaviors have been exercised in the Windows Development workflow. The latest full suite result is **66 passed, 3 subtests passed**; Ruff lint, compilation, and git diff checks pass:
 
 | Command / check | Verification recorded |
 |---|---|
@@ -78,9 +74,9 @@ The following commands and behaviors have been exercised in the Windows Developm
 | `quantvex doctor` | Passed on the current Development checkout; ran common diagnostics, Ruff source checks, and pytest using the developer profile in the installation manifest. |
 | `quantvex start` | Interactive session tested: prompt accepted, QV returned `hi`, and `/exit` closed the session. |
 | Bare `quantvex` | Help behavior is implemented; it does not start QV. |
-| First-run launcher and relocation | Windows CMD/PowerShell route fresh source copies (including ZIP and Git-clone folder names) to the selected parent directory, preserve Git metadata, and remove root bootstraps only after successful Setup. Existing installations with a manifest run in place; failed Setup leaves a retry launcher in the relocated root. Isolated Windows fixtures cover ZIP/clone names, success/failure, and in-place behavior. Full real GitHub ZIP/clone release testing remains outstanding. |
+| First-run bootstrap and relocation | The single hybrid `setup.cmd` routes fresh source copies (including ZIP and Git-clone folder names) to the selected parent directory, preserves Git metadata, and removes itself only after successful Setup. Existing installations with a manifest run in place; failed Setup leaves a retry bootstrap and recovery marker. Windows CMD fixtures cover ZIP/clone names, success/failure, retry, collision protection, and in-place behavior. The POSIX section passed shell syntax and Git Bash integration checks using a stub Python runtime, including failure/retry and hidden `.git` preservation. Native Linux/macOS release testing and real GitHub ZIP/clone testing remain outstanding. |
 
-**Platform scope:** The current bundled runtime is Windows. Linux/macOS launcher and runtime-layout handling exist in source, but matching bundled runtimes and platform-specific dependencies are not currently included and those platforms are not verified for setup completion.
+**Platform scope:** The current bundled Python runtime and dependencies target Windows. The single bootstrap also supports a POSIX shell handoff when Python 3.13 or newer is available, but Linux/macOS bundled runtimes, dependencies, and native setup completion are not yet verified.
 
 ## 6. Development checks (maintainer commands)
 
@@ -116,8 +112,8 @@ Before turning this reference into user documentation:
 
 1. Verify the exact commands and launcher names in the release package.
 2. Test first-time setup from a clean copy on every platform claimed as supported.
-3. Confirm root bootstrap launchers disappear only after successful setup and remain after a failed setup.
-4. Confirm the permanent CLI still works after bootstrap launcher cleanup.
+3. Confirm the single root bootstrap disappears only after successful setup and remains after a failed setup.
+4. Confirm the permanent CLI still works after bootstrap cleanup.
 5. Verify command output, exit behavior, and recovery guidance from a non-developer user's perspective.
 6. Remove maintainer-only checks and internal implementation details from the end-user guide.
 7. Clearly distinguish implemented behavior from planned or unavailable capabilities.

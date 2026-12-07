@@ -156,7 +156,7 @@ class QuantVexUpdaterTests(unittest.TestCase):
         )
         policy = json.loads(policy_path.read_text(encoding="utf-8"))
         exclusions = policy["exclude_paths"]
-        for name in ("setup", "setup.cmd", "setup.ps1"):
+        for name in ("setup.cmd",):
             with self.subTest(name=name):
                 self.assertIn(name, exclusions)
                 self.assertTrue(updater._is_excluded(name, exclusions))
@@ -182,7 +182,7 @@ class QuantVexUpdaterTests(unittest.TestCase):
             source.mkdir()
             install = root / "install"
             install.mkdir()
-            for name in ("setup", "setup.cmd", "setup.ps1"):
+            for name in ("setup.cmd",):
                 (install / name).write_text("local bootstrap", encoding="utf-8")
             policy = {
                 "managed_roots": ["setup.cmd"],
@@ -194,7 +194,7 @@ class QuantVexUpdaterTests(unittest.TestCase):
 
             updater._apply_archive(source, install, manifest)
 
-            for name in ("setup", "setup.cmd", "setup.ps1"):
+            for name in ("setup.cmd",):
                 self.assertEqual((install / name).read_text(), "local bootstrap")
 
     def test_manifest_cannot_claim_data_or_escape_project_root(self) -> None:
