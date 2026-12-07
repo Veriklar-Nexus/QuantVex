@@ -147,7 +147,9 @@ def _iter_project_files(root: Path, roots: list[str], exclusions: list[str]):
         if base.is_symlink() or not base.resolve().is_relative_to(root.resolve()):
             raise UpdateError(f"Managed update root is unsafe: {item}")
         if base.is_file():
-            yield base
+            relative = base.relative_to(root).as_posix()
+            if not _is_excluded(relative, exclusions):
+                yield base
             continue
         if not base.is_dir():
             continue

@@ -7,7 +7,6 @@ from pathlib import Path
 
 import cli_experience as experience
 from cli import (
-    cleanup_first_run_launchers,
     discover_base_python,
     ensure_environment,
     ensure_layout_directories,
@@ -152,9 +151,6 @@ def run_setup(layout: dict[str, Path]) -> int:
     )
     write_manifest(layout, installation_manifest)
 
-    # Root launchers are disposable bootstrap files; this permanent setup
-    # implementation remains under application/control_center/setup/.
-    cleanup_first_run_launchers(layout)
     experience.success("All setup checks passed.")
     experience.section("You're all set!")
     experience.message("QuantVex is ready to use.")

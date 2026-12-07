@@ -372,31 +372,6 @@ def ensure_layout_directories(
         directory.mkdir(parents=True, exist_ok=True)
 
 
-def cleanup_first_run_launchers(layout: dict[str, Path]) -> None:
-    """Remove ZIP-package bootstrap launchers after successful user setup only.
-
-    Developer installations are identified by their project-root dev/
-    workspace, matching the shared installation-context detection rule.
-    Only known root-level bootstrap files are eligible for removal.
-    """
-    root = layout["root"]
-    dev_root = layout.get("dev_root", root / "dev")
-    if dev_root.is_dir():
-        return
-
-    for name in ("setup", "setup.cmd", "setup.ps1"):
-        launcher = root / name
-        try:
-            if launcher.is_file() or launcher.is_symlink():
-                launcher.unlink()
-        except OSError as exc:
-            experience.warning(
-                f"QuantVex is ready, but '{name}' couldn't be removed.",
-                next_step="You can remove this setup shortcut manually.",
-            )
-            experience.diagnostic(f"Launcher cleanup failed: {exc}")
-
-
 def setup(layout: dict[str, Path]) -> int:
     """Delegate setup to the dedicated setup package."""
     from setup import run_setup

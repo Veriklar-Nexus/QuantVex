@@ -18,13 +18,13 @@ PowerShell can resolve `setup` to another command (for example, Pester). Use `.\
 
 ### First-run cleanup behavior
 
-After setup and verification succeed, QuantVex removes these root-level bootstrap launchers from an installed package:
+On first-time setup, when no installation manifest existed before Setup began, QuantVex removes these root-level bootstrap launchers only after setup and verification succeed:
 
 - `setup`
 - `setup.cmd`
 - `setup.ps1`
 
-The permanent CLI under `application/control_center/` remains. The CLI and platform launchers preserve bootstrap files only when the local Git metadata contains the explicit `.git/quantvex-development` marker. This marker is local to the designated development workspace and is not committed or included in source archives; ordinary Git clones and ZIP installations therefore clean up after successful verification. If setup or verification fails, launchers remain available for recovery. Cleanup is restricted to these three known root-level files and never targets user data.
+The three bootstrap launchers remain in the Development source project and are tracked in the repository. A fresh Developer or User download removes all three only after setup and verification succeed. The decision depends only on whether the installation manifest existed before Setup began; it does not depend on the dev/ directory, Git metadata, or a local marker. Existing installations retain their launchers, and failed setup retains them for recovery. The permanent CLI under `application/control_center/` remains.
 
 ## 2. Permanent CLI launcher
 
@@ -69,7 +69,7 @@ QuantVex uses a shared `application/control_center/cli_experience.py` presentati
 
 ## 5. Verification record
 
-The following commands and behaviors have been exercised in the Windows Development workflow. The latest full suite result is **60 passed, 3 subtests passed**; Ruff lint, compilation, and git diff checks pass:
+The following commands and behaviors have been exercised in the Windows Development workflow. The latest full suite result is **65 passed, 8 subtests passed**; Ruff lint, compilation, and git diff checks pass:
 
 | Command / check | Verification recorded |
 |---|---|
@@ -78,7 +78,7 @@ The following commands and behaviors have been exercised in the Windows Developm
 | `quantvex doctor` | Passed on the current Development checkout; ran common diagnostics, Ruff source checks, and pytest using the developer profile in the installation manifest. |
 | `quantvex start` | Interactive session tested: prompt accepted, QV returned `hi`, and `/exit` closed the session. |
 | Bare `quantvex` | Help behavior is implemented; it does not start QV. |
-| First-run launcher cleanup | CLI and Windows/Linux launchers consistently identify developer workspaces through the project-root `dev/` directory. Unit tests cover developer launcher preservation, user-package cleanup, and retention after failed verification. Fresh-ZIP end-to-end deletion remains a release-test item. |
+| First-run launcher and relocation | Windows CMD/PowerShell route fresh source copies (including ZIP and Git-clone folder names) to the selected parent directory, preserve Git metadata, and remove root bootstraps only after successful Setup. Existing installations with a manifest run in place; failed Setup leaves a retry launcher in the relocated root. Isolated Windows fixtures cover ZIP/clone names, success/failure, and in-place behavior. Full real GitHub ZIP/clone release testing remains outstanding. |
 
 **Platform scope:** The current bundled runtime is Windows. Linux/macOS launcher and runtime-layout handling exist in source, but matching bundled runtimes and platform-specific dependencies are not currently included and those platforms are not verified for setup completion.
 

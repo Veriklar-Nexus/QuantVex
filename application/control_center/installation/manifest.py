@@ -53,7 +53,7 @@ def read_manifest(layout: dict[str, Path]) -> dict[str, Any]:
         )
     installation = payload.get("installation")
     if not isinstance(installation, dict):
-        raise RuntimeError("The QuantVex installation manifest is incomplete.")
+        raise TypeError("The QuantVex installation manifest is incomplete.")
     if installation.get("type") not in VALID_TYPES:
         raise RuntimeError("The installation type in the manifest is invalid.")
     if installation.get("channel") not in VALID_CHANNELS:

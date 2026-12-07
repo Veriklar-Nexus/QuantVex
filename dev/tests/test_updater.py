@@ -146,6 +146,21 @@ class QuantVexUpdaterTests(unittest.TestCase):
             self.assertEqual((install / "data" / "user.json").read_text(), "user")
             self.assertEqual((install / "dev" / ".venv" / "state").read_text(), "venv")
 
+    def test_update_policy_excludes_root_level_bootstrap_files(self) -> None:
+        policy_path = (
+            PROJECT_ROOT
+            / "application"
+            / "environment"
+            / "manifests"
+            / "update_manifest.json"
+        )
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+        exclusions = policy["exclude_paths"]
+        for name in ("setup", "setup.cmd", "setup.ps1"):
+            with self.subTest(name=name):
+                self.assertIn(name, exclusions)
+                self.assertTrue(updater._is_excluded(name, exclusions))
+
     def test_manifest_exclusions_match_nested_environment_directories(self) -> None:
         patterns = ["**/.venv", "dev/tmp", "application/environment/packages/cache"]
         self.assertTrue(updater._is_excluded("dev/.venv/Lib/site.py", patterns))
@@ -159,6 +174,28 @@ class QuantVexUpdaterTests(unittest.TestCase):
         self.assertFalse(
             updater._is_excluded("application/control_center/cli.py", patterns)
         )
+
+    def test_apply_preserves_excluded_managed_root_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "staged"
+            source.mkdir()
+            install = root / "install"
+            install.mkdir()
+            for name in ("setup", "setup.cmd", "setup.ps1"):
+                (install / name).write_text("local bootstrap", encoding="utf-8")
+            policy = {
+                "managed_roots": ["setup.cmd"],
+                "exclude_paths": ["setup.cmd"],
+            }
+            manifest = updater.build_release_manifest(
+                source, policy, channel="main", commit="b" * 40, version="test"
+            )
+
+            updater._apply_archive(source, install, manifest)
+
+            for name in ("setup", "setup.cmd", "setup.ps1"):
+                self.assertEqual((install / name).read_text(), "local bootstrap")
 
     def test_manifest_cannot_claim_data_or_escape_project_root(self) -> None:
         with self.assertRaises(updater.UpdateError):

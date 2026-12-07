@@ -303,8 +303,8 @@ class QuantVexCliTests(unittest.TestCase):
             dev = root / "dev"
             dev.mkdir()
             (root / ".git").mkdir()
-            (root / ".git" / "quantvex-development").write_text("dev", encoding="utf-8")
             (dev / "requirements-dev.lock").touch()
+            (root / "setup.cmd").write_text("bootstrap", encoding="utf-8")
             layout = {
                 "root": root,
                 "dev_root": dev,
@@ -346,10 +346,18 @@ class QuantVexCliTests(unittest.TestCase):
             prepared = [call.args[2] for call in prepare_environment.call_args_list]
             self.assertEqual(prepared, [layout["application_venv"], layout["dev_venv"]])
             verify.assert_called_once_with(layout, show_output=False)
+            self.assertTrue((root / "setup.cmd").is_file())
 
     def test_setup_skips_development_environment_without_dev_directory(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            (root / "setup.cmd").write_text("bootstrap", encoding="utf-8")
+            registration = root / "data" / "registration"
+            registration.mkdir(parents=True)
+            (registration / "installation.json").write_text(
+                '{"schema_version":1,"installation":{"type":"user","channel":"release"}}',
+                encoding="utf-8",
+            )
             layout = {
                 "root": root,
                 "dev_root": root / "dev",
@@ -384,70 +392,18 @@ class QuantVexCliTests(unittest.TestCase):
                 layout["uv"], root / "python.exe", layout["application_venv"]
             )
             verify.assert_called_once_with(layout, show_output=False)
+            self.assertTrue((root / "setup.cmd").is_file())
 
     def test_setup_command_has_no_development_flag(self) -> None:
         with self.assertRaises(SystemExit):
             cli.main(["setup", "--development"])
 
-    def test_zip_install_cleanup_removes_only_known_setup_launchers(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            layout = {"root": root}
-            launchers = ("setup", "setup.cmd", "setup.ps1")
-            for name in launchers:
-                (root / name).write_text("bootstrap", encoding="utf-8")
-            (root / "README.md").write_text("user/project file", encoding="utf-8")
-            (root / "data").mkdir()
-            (root / "data" / "user.txt").write_text("preserve", encoding="utf-8")
-
-            cli.cleanup_first_run_launchers(layout)
-
-            self.assertFalse(any((root / name).exists() for name in launchers))
-            self.assertTrue((root / "README.md").is_file())
-            self.assertEqual((root / "data" / "user.txt").read_text(), "preserve")
-
-    def test_developer_directory_keeps_setup_launchers_without_git_marker(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            dev_root = root / "dev"
-            dev_root.mkdir()
-            layout = {"root": root, "dev_root": dev_root}
-            for name in ("setup", "setup.cmd", "setup.ps1"):
-                (root / name).write_text("bootstrap", encoding="utf-8")
-
-            cli.cleanup_first_run_launchers(layout)
-
-            self.assertTrue(
-                all(
-                    (root / name).is_file()
-                    for name in ("setup", "setup.cmd", "setup.ps1")
-                )
-            )
-
-    def test_git_metadata_without_marker_does_not_preserve_launchers(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / ".git").mkdir()
-            layout = {"root": root}
-            for name in ("setup", "setup.cmd", "setup.ps1"):
-                (root / name).write_text("bootstrap", encoding="utf-8")
-
-            cli.cleanup_first_run_launchers(layout)
-
-            self.assertFalse(
-                any(
-                    (root / name).exists()
-                    for name in ("setup", "setup.cmd", "setup.ps1")
-                )
-            )
-
-    def test_failed_setup_verification_keeps_bootstrap_launchers(self) -> None:
+    def test_failed_setup_verification_keeps_bootstrap(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             dev = root / "dev"
             dev.mkdir()
             (root / ".git").mkdir()
-            (root / ".git" / "quantvex-development").write_text("dev", encoding="utf-8")
             (dev / "requirements-dev.lock").touch()
             layout = {
                 "root": root,
@@ -463,8 +419,7 @@ class QuantVexCliTests(unittest.TestCase):
             }
             layout["uv"].parent.mkdir(parents=True)
             layout["uv"].touch()
-            for name in ("setup", "setup.cmd", "setup.ps1"):
-                (root / name).write_text("bootstrap", encoding="utf-8")
+            (root / "setup.cmd").write_text("bootstrap", encoding="utf-8")
             completed = subprocess.CompletedProcess([], 0, stdout="", stderr="")
             with (
                 patch("setup.setup.ensure_layout_directories"),
@@ -483,12 +438,7 @@ class QuantVexCliTests(unittest.TestCase):
             ):
                 cli.setup(layout)
 
-            self.assertTrue(
-                all(
-                    (root / name).is_file()
-                    for name in ("setup", "setup.cmd", "setup.ps1")
-                )
-            )
+            self.assertTrue(all((root / name).is_file() for name in ("setup.cmd",)))
 
     def test_cli_success_and_status_use_unicode_indicators(self) -> None:
         output = StringIO()
