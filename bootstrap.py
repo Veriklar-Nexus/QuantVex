@@ -178,7 +178,10 @@ def load_runtime_manifest(
 
     # Install directory is under application/environment/python/
     base_dir = "application/environment/python"
-    install_dir = f"{base_dir}/{platform_spec['install_dir_pattern'].format(version=manifest.get('version', 'unknown'))}"
+    runtime_dir = platform_spec["install_dir_pattern"].format(
+        version=manifest.get("version", "unknown")
+    )
+    install_dir = f"{base_dir}/{runtime_dir}"
 
     return ComponentSpec(
         name="python",
@@ -539,9 +542,8 @@ def create_virtual_environment(python_exe: Path, venv_path: Path, uv_exe: Path) 
             except (OSError, subprocess.TimeoutExpired):
                 pass
 
-    print(
-        f"  Creating virtual environment at {venv_path.relative_to(python_exe.parent.parent.parent)}..."
-    )
+    relative_venv = venv_path.relative_to(python_exe.parent.parent.parent)
+    print(f"  Creating virtual environment at {relative_venv}...")
     venv_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Use --clear to replace existing environment
@@ -680,10 +682,10 @@ def run_bootstrap(
     env_root = project_root / "application" / "environment"
     python_root = env_root / "python"
     tools_root = env_root / "tools"
-    downloads_dir = Path(
+    downloads_dir = project_root / Path(
         deps_config.get("download_dir", "application/environment/packages/downloads")
     )
-    cache_dir = Path(
+    cache_dir = project_root / Path(
         deps_config.get("cache_dir", "application/environment/packages/cache")
     )
     app_venv = env_root / ".venv"
@@ -866,8 +868,8 @@ def run_bootstrap(
         print("SUCCESS: QuantVex bootstrap completed successfully!")
         print(f"{'=' * 60}\n")
         print("Next steps:")
-        print("  Windows:     quantvex.cmd status")
-        print("  Linux/macOS: ./quantvex status")
+        print("  Windows:     quantvex status")
+        print("  Linux/macOS: Not yet supported")
         print("  Then:        quantvex start")
         return 0
     else:

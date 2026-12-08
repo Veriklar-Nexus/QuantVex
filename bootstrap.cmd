@@ -35,11 +35,11 @@ set "BOOTSTRAP_PYTHON_URL=https://www.python.org/ftp/python/%BOOTSTRAP_PYTHON_VE
 set "BOOTSTRAP_PYTHON_SHA256=90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159"
 
 rem Download and verify bootstrap Python if needed
+set "TMP_ARCHIVE=%QUANTVEX_PROJECT_ROOT%\application\environment\temp\qv-bootstrap-python-%RANDOM%.zip"
 if not exist "%BOOTSTRAP_PYTHON_EXE%" (
     echo Downloading bootstrap Python for %PLATFORM_KEY%...
     if not exist "%BOOTSTRAP_PYTHON_DIR%" mkdir "%BOOTSTRAP_PYTHON_DIR%"
-
-    set "TMP_ARCHIVE=%TEMP%\qv-bootstrap-python-%RANDOM%.zip"
+    if not exist "%QUANTVEX_PROJECT_ROOT%\application\environment\temp" mkdir "%QUANTVEX_PROJECT_ROOT%\application\environment\temp"
 
     rem Use PowerShell to download
     powershell -NoProfile -Command ^
@@ -51,16 +51,17 @@ if not exist "%BOOTSTRAP_PYTHON_EXE%" (
     )
 
     rem Verify SHA256 using PowerShell
-    for /f "delims=" %%H in ('powershell -NoProfile -Command "Get-FileHash -Algorithm SHA256 '%TMP_ARCHIVE%' | Select-Object -ExpandProperty Hash"') do set "ACTUAL_SHA256=%%H"
+    set "QV_HASH_VALID="
+    for /f "delims=" %%H in ('powershell -NoProfile -Command "Get-FileHash -Algorithm SHA256 '%TMP_ARCHIVE%' | Select-Object -ExpandProperty Hash"') do (
+        if /I "%%H"=="%BOOTSTRAP_PYTHON_SHA256%" set "QV_HASH_VALID=1"
+    )
 
-    if not "%ACTUAL_SHA256%"=="%BOOTSTRAP_PYTHON_SHA256%" (
-        echo Error: SHA256 mismatch for bootstrap Python.
+    if not defined QV_HASH_VALID (
+        echo Error: SHA256 verification failed for bootstrap Python.
         echo Expected: %BOOTSTRAP_PYTHON_SHA256%
-        echo Actual:   %ACTUAL_SHA256%
         if exist "%TMP_ARCHIVE%" del "%TMP_ARCHIVE%"
         exit /b 1
     )
-
     rem Extract using PowerShell
     powershell -NoProfile -Command ^
         "Expand-Archive -Path '%TMP_ARCHIVE%' -DestinationPath '%BOOTSTRAP_PYTHON_DIR%' -Force"

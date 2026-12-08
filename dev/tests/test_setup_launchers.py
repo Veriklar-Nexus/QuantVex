@@ -213,8 +213,8 @@ class QuantVexSetupBootstrapTests(unittest.TestCase):
                     self.assertFalse((parent / ".git").exists())
 
     @unittest.skipUnless(os.name == "nt", "Windows CMD is required")
-    def test_failed_setup_keeps_project_and_bootstrap_for_retry(self) -> None:
-        """Test that failed bootstrap doesn't remove project files."""
+    def test_corrupt_runtime_is_repaired_without_moving_project(self) -> None:
+        """Test that a damaged runtime is repaired without moving project files."""
         python_exe = get_test_python()
         if python_exe is None:
             self.skipTest(
@@ -228,7 +228,8 @@ class QuantVexSetupBootstrapTests(unittest.TestCase):
         ) as temporary:
             parent = Path(temporary)
             project = self._create_test_project(parent, "QuantVex")
-            # Corrupt the Python runtime to cause bootstrap to fail
+            # Corrupt the Python runtime; bootstrap should replace it
+            # from the verified archive.
             python_exe_path = (
                 project
                 / "application"
@@ -242,7 +243,7 @@ class QuantVexSetupBootstrapTests(unittest.TestCase):
             sibling = parent / "sibling"
             sibling.mkdir()
             # Run bootstrap.py with the current interpreter.
-            # It should fail because the copied runtime is corrupted.
+            # It should recover the runtime while keeping all project files in place.
             env = os.environ.copy()
             env["QUANTVEX_PROJECT_ROOT"] = str(project)
             result = subprocess.run(
@@ -260,8 +261,11 @@ class QuantVexSetupBootstrapTests(unittest.TestCase):
                 check=False,
                 env=env,
             )
-            # Bootstrap should fail because Python runtime is corrupted
-            self.assertNotEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+            # Bootstrap should recover the damaged runtime from the
+            # verified distribution.
+            self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+            self.assertTrue(python_exe_path.is_file())
+            self.assertGreater(python_exe_path.stat().st_size, 1024)
             self.assertTrue(project.is_dir())
             self.assertTrue((project / "bootstrap.cmd").is_file())
             self.assertTrue((project / "bootstrap").is_file())

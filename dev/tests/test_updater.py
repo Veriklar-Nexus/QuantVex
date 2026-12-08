@@ -29,7 +29,7 @@ class QuantVexUpdaterTests(unittest.TestCase):
         with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for file in source.rglob("*"):
                 if file.is_file():
-                    arcname = file.relative_to(source).as_posix()
+                    arcname = f"{source.name}/{file.relative_to(source).as_posix()}"
                     zf.write(file, arcname)
 
     def test_archive_path_traversal_is_rejected(self) -> None:
@@ -45,16 +45,9 @@ class QuantVexUpdaterTests(unittest.TestCase):
             zf.write(source / "application" / "file.txt", "application/file.txt")
             # Zip with traversal
             zf.write(source / ".." / "escape.txt", "../escape.txt")
-        install = self.work_dir / "install"
-        install.mkdir()
-        manifest = {
-            "managed_roots": ["application"],
-            "exclude_paths": ["data", ".git"],
-            "files": [{"path": "application/file.txt", "sha256": "x", "size": 2}],
-            "directories": ["application"],
-        }
-        with self.assertRaises(updater.UpdateError):
-            updater._apply_archive(source, install, manifest)
+        with zipfile.ZipFile(archive) as zf:
+            with self.assertRaises(updater.UpdateError):
+                updater._safe_archive_members(zf)
 
     def test_apply_updates_managed_files_and_preserves_excluded_data(self) -> None:
         source = self.work_dir / "source"
@@ -69,16 +62,27 @@ class QuantVexUpdaterTests(unittest.TestCase):
         (source / "dev" / ".venv" / "state").write_text("venv")
         install = self.work_dir / "install"
         install.mkdir()
+        (install / "application").mkdir()
         (install / "application" / "old.py").write_text("old")
         (install / "application" / "keep.py").write_text("keep")
+        (install / "data").mkdir()
         (install / "data" / "user.json").write_text("user")
+        (install / "dev" / ".venv").mkdir(parents=True)
         (install / "dev" / ".venv" / "state").write_text("venv")
         manifest = {
             "managed_roots": ["application"],
             "exclude_paths": ["data", ".git", "**/.venv", "dev/tmp"],
             "files": [
-                {"path": "application/keep.py", "sha256": "x", "size": 4},
-                {"path": "application/new.py", "sha256": "y", "size": 3},
+                {
+                    "path": "application/keep.py",
+                    "sha256": updater._sha256(source / "application" / "keep.py"),
+                    "size": 4,
+                },
+                {
+                    "path": "application/new.py",
+                    "sha256": updater._sha256(source / "application" / "new.py"),
+                    "size": 3,
+                },
             ],
             "directories": ["application"],
         }
@@ -96,12 +100,19 @@ class QuantVexUpdaterTests(unittest.TestCase):
         (source / "application" / "file.txt").write_text("new")
         install = self.work_dir / "install"
         install.mkdir()
+        (install / "application").mkdir()
         (install / "application" / "file.txt").write_text("old")
         (install / "application" / "other.txt").write_text("keep")
         manifest = {
             "managed_roots": ["application"],
             "exclude_paths": ["application/other.txt"],
-            "files": [{"path": "application/file.txt", "sha256": "x", "size": 3}],
+            "files": [
+                {
+                    "path": "application/file.txt",
+                    "sha256": updater._sha256(source / "application" / "file.txt"),
+                    "size": 3,
+                }
+            ],
             "directories": ["application"],
         }
         updater._apply_archive(source, install, manifest)
@@ -158,9 +169,10 @@ class QuantVexUpdaterTests(unittest.TestCase):
             "environment": root / "application" / "environment",
             "dev_root": root / "dev",
         }
-        with patch("update.updater._request_json") as mock_request:
-            mock_request.return_value = {"commit": {"sha": "a" * 40}}
-            result = updater.main(layout, development=True)
+        with patch("update.updater._local_git_commit", return_value="a" * 40):
+            with patch("update.updater._request_json") as mock_request:
+                mock_request.return_value = {"commit": {"sha": "a" * 40}}
+                result = updater.main(layout, development=True)
         self.assertEqual(result, 0)
 
     def test_main_update_requires_dev_before_contacting_github(self) -> None:
@@ -237,7 +249,7 @@ class QuantVexUpdaterTests(unittest.TestCase):
         )
         (source / "config.json").write_text("{}")
         policy = {
-            "managed_roots": ["application"],
+            "managed_roots": ["application", "config.json"],
             "exclude_paths": ["data", ".git"],
             "release_version": "v1",
         }
@@ -312,9 +324,15 @@ class QuantVexUpdaterTests(unittest.TestCase):
                 }
             )
         )
-        with patch(
-            "update.updater.create_backup",
-            side_effect=updater.UpdateError("backup failed"),
+        with (
+            patch(
+                "update.updater.resolve_source",
+                return_value=("release", "b" * 40, "v2"),
+            ),
+            patch(
+                "update.updater.create_backup",
+                side_effect=updater.UpdateError("backup failed"),
+            ),
         ):
             result = updater.main(
                 {
@@ -360,7 +378,7 @@ class QuantVexUpdaterTests(unittest.TestCase):
                     "tree": [
                         {
                             "path": "application/control_center/cli.py",
-                            "sha": "d" * 40,
+                            "sha": "29a408d2ea9b3d31037e42dfd7f93d3eb582d69f",
                             "type": "blob",
                         }
                     ]
@@ -384,7 +402,7 @@ class QuantVexUpdaterTests(unittest.TestCase):
                 / "update_manifest.json"
             ).parent.mkdir(parents=True)
             policy = {
-                "managed_roots": ["application", "README.md"],
+                "managed_roots": ["application/control_center/cli.py"],
                 "exclude_paths": ["data", ".git", "**/.venv"],
                 "release_version": "v2",
                 "runtime": {
@@ -413,7 +431,10 @@ class QuantVexUpdaterTests(unittest.TestCase):
                 / "manifests"
                 / "update_manifest.json"
             ).write_text(json.dumps(policy))
-            with patch("update.updater._download_archive") as mock_download:
+            with (
+                patch("update.updater._download_archive") as mock_download,
+                patch("update.updater._reconcile_dependencies"),
+            ):
 
                 def save_archive(commit, dest):
                     self._make_zip(source / "QuantVex-main", dest)
@@ -467,7 +488,7 @@ class QuantVexUpdaterTests(unittest.TestCase):
                     "tree": [
                         {
                             "path": "README.md",
-                            "sha": "d" * 40,
+                            "sha": "cbda5fde6395390800b29b55cbb4491c0d461b84",
                             "type": "blob",
                         }
                     ]
@@ -475,6 +496,7 @@ class QuantVexUpdaterTests(unittest.TestCase):
             ]
             source = self.work_dir / "extracted"
             source.mkdir()
+            (source / "QuantVex-main").mkdir()
             (source / "QuantVex-main" / "README.md").write_text("# Test v2")
             (
                 source
@@ -514,7 +536,10 @@ class QuantVexUpdaterTests(unittest.TestCase):
                 / "manifests"
                 / "update_manifest.json"
             ).write_text(json.dumps(policy))
-            with patch("update.updater._download_archive") as mock_download:
+            with (
+                patch("update.updater._download_archive") as mock_download,
+                patch("update.updater._reconcile_dependencies"),
+            ):
 
                 def save_archive(commit, dest):
                     self._make_zip(source / "QuantVex-main", dest)
@@ -666,11 +691,14 @@ class QuantVexUpdaterTests(unittest.TestCase):
             mock_run.return_value = subprocess.CompletedProcess(
                 [], 0, stdout=python_old.as_posix(), stderr=""
             )
-            updater._ensure_venv_runtime(uv, venv, python_new, root)
-            self.assertEqual(mock_run.call_count, 1)
+            updater._ensure_venv_runtime(uv, venv, python_new / "python.exe", root)
+            self.assertEqual(mock_run.call_count, 2)
             args = mock_run.call_args[0][0]
             self.assertIn("--clear", args)
-            self.assertIn(str(python_new), args)
+            self.assertIn(str(python_new / "python.exe"), args)
+            args = mock_run.call_args[0][0]
+            self.assertIn("--clear", args)
+            self.assertIn(str(python_new / "python.exe"), args)
 
     def test_venv_is_reused_when_it_uses_the_release_python(self) -> None:
         root = self.work_dir / "root"
@@ -688,8 +716,8 @@ class QuantVexUpdaterTests(unittest.TestCase):
             mock_run.return_value = subprocess.CompletedProcess(
                 [], 0, stdout=python_release.as_posix(), stderr=""
             )
-            updater._ensure_venv_runtime(uv, venv, python_release, root)
-            self.assertEqual(mock_run.call_count, 0)
+            updater._ensure_venv_runtime(uv, venv, python_release / "python.exe", root)
+            self.assertEqual(mock_run.call_count, 1)
 
 
 if __name__ == "__main__":
