@@ -689,7 +689,7 @@ class QuantVexUpdaterTests(unittest.TestCase):
         uv.write_bytes(b"dummy")
         with patch("update.updater._run") as mock_run:
             mock_run.return_value = subprocess.CompletedProcess(
-                [], 0, stdout=python_old.as_posix(), stderr=""
+                [], 0, stdout=(python_old / "python.exe").as_posix(), stderr=""
             )
             updater._ensure_venv_runtime(uv, venv, python_new / "python.exe", root)
             self.assertEqual(mock_run.call_count, 2)
@@ -714,7 +714,7 @@ class QuantVexUpdaterTests(unittest.TestCase):
         uv.write_bytes(b"dummy")
         with patch("update.updater._run") as mock_run:
             mock_run.return_value = subprocess.CompletedProcess(
-                [], 0, stdout=python_release.as_posix(), stderr=""
+                [], 0, stdout=(python_release / "python.exe").as_posix(), stderr=""
             )
             updater._ensure_venv_runtime(uv, venv, python_release / "python.exe", root)
             self.assertEqual(mock_run.call_count, 1)

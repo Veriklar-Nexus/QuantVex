@@ -16,7 +16,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import cli_experience as experience
+CLI_DIRECTORY = Path(__file__).resolve().parent
+if str(CLI_DIRECTORY) not in sys.path:
+    sys.path.insert(0, str(CLI_DIRECTORY))
+
+import cli_experience as experience  # noqa: E402
 
 
 def find_child(parent: Path, name: str) -> Path:

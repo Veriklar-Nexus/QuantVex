@@ -528,15 +528,23 @@ def create_virtual_environment(python_exe: Path, venv_path: Path, uv_exe: Path) 
         if venv_python.is_file():
             try:
                 result = subprocess.run(
-                    [str(venv_python), "-c", "import sys; print(sys.base_prefix)"],
+                    [
+                        str(venv_python),
+                        "-c",
+                        "import sys; print(getattr(sys, "
+                        "'_base_executable', sys.base_prefix))",
+                    ],
                     capture_output=True,
                     text=True,
                     timeout=10,
                     check=False,
                 )
                 if result.returncode == 0:
-                    base_prefix = Path(result.stdout.strip()).resolve()
-                    if base_prefix == python_exe.parent.resolve():
+                    base_executable = Path(result.stdout.strip()).resolve()
+                    if base_executable in {
+                        python_exe.resolve(),
+                        python_exe.parent.resolve(),
+                    }:
                         print("  Virtual environment already exists and is valid.")
                         return
             except (OSError, subprocess.TimeoutExpired):

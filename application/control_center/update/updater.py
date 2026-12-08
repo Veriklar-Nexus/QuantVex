@@ -538,7 +538,8 @@ def _ensure_venv_runtime(
                 [
                     str(venv_python),
                     "-c",
-                    "import sys; print(sys.base_prefix)",
+                    "import sys; print(getattr(sys, "
+                    "'_base_executable', sys.base_prefix))",
                 ],
                 cwd=root,
             )
@@ -546,10 +547,11 @@ def _ensure_venv_runtime(
             result = None
         if result is not None and result.returncode == 0:
             try:
-                if (
-                    Path(result.stdout.strip()).resolve()
-                    == base_python.parent.resolve()
-                ):
+                reported_base = Path(result.stdout.strip()).resolve()
+                if reported_base in {
+                    base_python.resolve(),
+                    base_python.parent.resolve(),
+                }:
                     return
             except OSError:
                 pass
