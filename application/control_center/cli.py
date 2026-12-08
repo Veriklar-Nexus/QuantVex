@@ -152,7 +152,8 @@ def python_details(python_exe: Path) -> dict[str, str]:
         "import json,sys; "
         "print(json.dumps({'version':sys.version.split()[0],"
         "'executable':sys.executable,'prefix':sys.prefix,"
-        "'base_prefix':sys.base_prefix}))"
+        "'base_prefix':sys.base_prefix,"
+        "'base_executable':getattr(sys,'_base_executable',sys.base_prefix)}))"
     )
     result = run([str(python_exe), "-c", code])
     return json.loads(result.stdout.strip())
@@ -165,11 +166,11 @@ def environment_is_valid(venv_python: Path, base_python: Path) -> tuple[bool, st
         details = python_details(venv_python)
         expected_prefix = venv_python.parent.parent.resolve()
         actual_prefix = Path(details["prefix"]).resolve()
-        expected_base = base_python.parent.resolve()
-        actual_base = Path(details["base_prefix"]).resolve()
+        expected_base = base_python.resolve()
+        actual_base = Path(details["base_executable"]).resolve()
         if actual_prefix != expected_prefix:
             return False, "virtual environment prefix does not match its directory"
-        if actual_base != expected_base:
+        if actual_base not in {expected_base, expected_base.parent.resolve()}:
             return False, "virtual environment uses an unexpected base Python"
         cfg = venv_python.parent.parent / "pyvenv.cfg"
         if not cfg.is_file():
