@@ -74,7 +74,23 @@ If you are interested in working with QuantVex:
 
 For contributor and collaboration enquiries, email **[dhaval@veriklarnexus.com](mailto:dhaval@veriklarnexus.com)**. Please introduce yourself, describe your relevant experience and explain how you would like to contribute. Do not send credentials, private keys or other sensitive information in an initial enquiry.
 
-## 6. Working agreements and expectations
+## 6. Decisions and participation
+
+QuantVex is still in an early, founder-led development stage. Until a formal maintainer or governance structure is established, the project owner coordinates invitations, access, agreed scope and project decisions. Invited collaborators may provide recommendations and take responsibility for agreed areas, but an invitation or task assignment does not automatically grant repository-wide decision authority.
+
+The practical participation process is:
+
+1. Make an initial introduction and describe your interests.
+2. Discuss whether there is a suitable contribution and clarify its purpose.
+3. Agree on the task, responsibilities, access, expected outcome and any applicable terms before work begins.
+4. Complete the agreed work and provide a clear handover for review.
+5. Review the outcome together and discuss whether further responsibility or collaboration makes sense.
+
+Important decisions, changes of scope and unresolved disagreements should be raised with the project owner before proceeding. Where a decision affects shared architecture, security, release behavior or project-wide conventions, do not make the change independently. Record the agreed outcome in the relevant project discussion or task when practical.
+
+There is currently no guaranteed response time for enquiries or reviews. We will respond as project capacity allows.
+
+## 7. Working agreements and expectations
 
 For every agreed task or role:
 
@@ -95,7 +111,7 @@ For technical changes, a useful handover includes:
 | **Verification** | Tests, checks and their results. |
 | **Limitations** | Known issues, risks and follow-up work. |
 
-## 7. Confidentiality and responsible collaboration
+## 8. Confidentiality and responsible collaboration
 
 Some project information, discussions and materials may be shared only for a specific agreed purpose.
 
@@ -109,13 +125,13 @@ Some project information, discussions and materials may be shared only for a spe
 
 If you are unsure whether something can be shared or changed, ask before proceeding.
 
-## 8. Licensing and contribution terms
+## 9. Licensing and contribution terms
 
 QuantVex's public license and contribution terms have not yet been finalized. Repository visibility or access does not, by itself, grant permission to use, copy, modify, redistribute or commercialise project materials.
 
 Before work begins, the scope of the contribution and any applicable usage, recognition or shared-benefit arrangements must be discussed and agreed. Do not assume that a contribution is automatically accepted for public distribution or that it grants ownership or licensing rights.
 
-## 9. Security concerns
+## 10. Security concerns
 
 Please do not report suspected vulnerabilities in public contribution discussions or pull requests. Follow [SECURITY.md](SECURITY.md) for private reporting guidance.
 

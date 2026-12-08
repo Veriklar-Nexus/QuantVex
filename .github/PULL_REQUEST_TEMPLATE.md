@@ -1,4 +1,4 @@
-> **Collaboration notice:** Submit a pull request only if the project team has invited you and agreed on its scope. For general interest, contact us through the email address on the QuantVex GitHub profile.
+> **Collaboration notice:** Submit a pull request only if the project team has invited you and agreed on its scope. For general interest, contact us at [dhaval@veriklarnexus.com](mailto:dhaval@veriklarnexus.com) before submitting a pull request.
 
 ## Summary
 

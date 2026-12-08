@@ -75,6 +75,15 @@ QuantVex is in pre-alpha development. Interfaces and implementation details may 
 
 The current setup flow is Windows-focused. Linux and macOS bootstrap paths exist, but complete native runtime and dependency support for those platforms has not been verified.
 
+### Prerequisites
+
+- **Windows:** Use Command Prompt or PowerShell. The project bootstrap invokes the bundled QuantVex application setup; a separate system-wide Python installation is not listed as a prerequisite for the Windows path.
+- **Linux or macOS:** Use a POSIX-compatible shell and Python 3.13 or newer. Native runtime and dependency support on these platforms has not yet been fully verified.
+- **Getting the source:** Downloading the repository archive does not require Git. Git is needed only if you choose to clone the repository or use Git-based workflows.
+- Keep the project in a directory where your user account has permission to read and write files.
+
+The bootstrap does not ask you to install project dependencies globally. Do not place API credentials or other secrets in source files, examples or public issue reports.
+
 1. Download or clone the repository.
 2. Keep the project in the directory where you want it installed.
 3. Open a terminal in the project directory and run the bootstrap.

@@ -23,18 +23,22 @@ Please report suspected security vulnerabilities privately.
 > [!CAUTION]
 > Do not publish vulnerability details, exploit instructions, credentials, access tokens, private keys or personal information in public issues, discussions, pull requests or other public channels.
 
-### Preferred reporting route
+### Current reporting availability
 
-If GitHub's private vulnerability reporting feature is enabled for this repository, use it to submit your report.
+GitHub private vulnerability reporting is currently **not enabled** for this repository. Do not assume that a private security advisory can be opened here.
 
-### Alternative contact route
+### How to request a private reporting route
 
-If private vulnerability reporting is unavailable:
+A dedicated security email or other independently verified secure inbox has not yet been established. Until a private reporting channel is confirmed:
 
-1. Do not post the technical details publicly.
-2. Contact the repository owner through an established private channel.
-3. If you do not have a private contact route, use the repository owner's [GitHub profile](https://github.com/veriklarnexus) to request one.
-4. Do not include technical vulnerability details in that public contact request.
+1. Do not post vulnerability details, reproduction steps, affected secrets or exploit information publicly.
+2. Use the repository owner's [GitHub profile](https://github.com/veriklarnexus) to request a private security-reporting contact route.
+3. Keep the public request brief. Identify it only as a security-reporting request; do not include technical details, credentials, private keys, personal data or attachments.
+4. Share technical details only after a private channel has been confirmed directly with the repository owner.
+
+The general contributor email is not designated as a security-reporting inbox. Do not send vulnerability details there unless the repository owner explicitly confirms that it is an appropriate private channel.
+
+The project should enable GitHub private vulnerability reporting or publish a verified dedicated security contact before inviting broad external security testing.
 
 ### What to include in a private report
 
