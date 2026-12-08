@@ -152,7 +152,7 @@ quantvex.cmd    Root Windows CLI forwarding launcher
 
 Interested in contributing, taking responsibility for an area or helping grow the QuantVex community?
 
-We would love to hear from you. You can contact us through the email address listed on our [GitHub profile](https://github.com/veriklarnexus). Tell us a little about yourself, what interests you about QuantVex and how you would like to contribute.
+We would love to hear from you. For contributor, collaborator, research and partnership enquiries, contact **[dhaval@veriklarnexus.com](mailto:dhaval@veriklarnexus.com)**. Tell us a little about yourself, what interests you about QuantVex and how you would like to contribute. Please do not send credentials, private keys or other sensitive information in an initial enquiry.
 
 Let's explore what we can build together.
 
