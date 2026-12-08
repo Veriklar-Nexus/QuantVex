@@ -11,11 +11,14 @@
     "SECURITY.md",
     ".gitattributes",
     ".gitignore",
-    "setup.cmd",
-    "quantvex.cmd"
+    "bootstrap.cmd",
+    "bootstrap",
+    "bootstrap.py"
   ],
   "exclude_paths": [
-    "setup.cmd",
+    "bootstrap.cmd",
+    "bootstrap",
+    "bootstrap.py",
     "application/docs",
     "data",
     ".git",

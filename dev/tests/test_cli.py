@@ -23,12 +23,15 @@ class QuantVexCliTests(unittest.TestCase):
         layout = cli.resolve_layout()
         python_exe = cli.discover_base_python(layout["python_root"])
         self.assertIsNotNone(python_exe)
-        self.assertTrue(python_exe.is_relative_to(PROJECT_ROOT))
+        if python_exe is not None:
+            self.assertTrue(python_exe.is_relative_to(PROJECT_ROOT))
 
     def test_existing_environments_are_isolated(self) -> None:
         layout = cli.resolve_layout()
         base_python = cli.discover_base_python(layout["python_root"])
         self.assertIsNotNone(base_python)
+        if base_python is None:
+            self.skipTest("No base Python found")
 
         app_valid, app_message = cli.environment_is_valid(
             layout["application_venv"] / "Scripts" / "python.exe",

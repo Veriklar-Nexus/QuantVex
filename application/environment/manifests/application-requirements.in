@@ -1,0 +1,3 @@
+# QuantVex application environment — production dependencies
+# Compile with: uv pip compile --python-version 3.14 --output-file application-requirements.lock application-requirements.in
+pip==26.3

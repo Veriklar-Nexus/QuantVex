@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "component_type": "runtime",
+  "component_name": "python",
+  "version": "3.14.10",
+  "description": "CPython runtime for QuantVex application",
+  "official_source": "https://www.python.org/downloads/release/python-31410/",
+  "download_base_url": "https://www.python.org/ftp/python/3.14.10/",
+  "verified_date": "2026-12-09",
+  "platforms": {
+    "windows-x86_64": {
+      "source": "python.org",
+      "url": "https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip",
+      "sha256": "90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159",
+      "archive_format": "zip",
+      "extraction": "direct",
+      "executable_path": "python.exe",
+      "install_dir_pattern": "cpython-{version}-windows-x86_64-none",
+      "mandatory": true,
+      "production": true,
+      "license": "PSF-2.0"
+    },
+    "windows-arm64": {
+      "source": "python.org",
+      "url": "https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip",
+      "sha256": "90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159",
+      "archive_format": "zip",
+      "extraction": "direct",
+      "executable_path": "python.exe",
+      "install_dir_pattern": "cpython-{version}-windows-arm64-none",
+      "mandatory": true,
+      "production": true,
+      "license": "PSF-2.0",
+      "note": "Uses Windows x86_64 embed for ARM64 (emulation)"
+    },
+    "linux-x86_64": {
+      "source": "python.org",
+      "url": "https://www.python.org/ftp/python/3.14.10/Python-3.14.10.tar.xz",
+      "sha256": "PLACEHOLDER_NOT_IMPLEMENTED",
+      "archive_format": "tar.xz",
+      "extraction": "deferred",
+      "executable_path": "bin/python3.14",
+      "install_dir_pattern": "cpython-{version}-linux-x86_64-none",
+      "mandatory": true,
+      "production": true,
+      "license": "PSF-2.0",
+      "note": "Linux requires build tools for source extraction - not supported in bootstrap"
+    },
+    "linux-arm64": {
+      "source": "python.org",
+      "url": "https://www.python.org/ftp/python/3.14.10/Python-3.14.10.tar.xz",
+      "sha256": "PLACEHOLDER_NOT_IMPLEMENTED",
+      "archive_format": "tar.xz",
+      "extraction": "deferred",
+      "executable_path": "bin/python3.14",
+      "install_dir_pattern": "cpython-{version}-linux-arm64-none",
+      "mandatory": true,
+      "production": true,
+      "license": "PSF-2.0",
+      "note": "Linux requires build tools for source extraction - not supported in bootstrap"
+    },
+    "macos-x86_64": {
+      "source": "python.org",
+      "url": "https://www.python.org/ftp/python/3.14.10/python-3.14.10-macos11.pkg",
+      "sha256": "PLACEHOLDER_NOT_IMPLEMENTED",
+      "archive_format": "pkg",
+      "extraction": "deferred",
+      "executable_path": "Python.framework/Versions/3.14/bin/python3.14",
+      "install_dir_pattern": "cpython-{version}-macos-x86_64-none",
+      "mandatory": true,
+      "production": true,
+      "license": "PSF-2.0",
+      "note": "macOS PKG extraction not implemented - requires system installer"
+    },
+    "macos-arm64": {
+      "source": "python.org",
+      "url": "https://www.python.org/ftp/python/3.14.10/python-3.14.10-macos11.pkg",
+      "sha256": "PLACEHOLDER_NOT_IMPLEMENTED",
+      "archive_format": "pkg",
+      "extraction": "deferred",
+      "executable_path": "Python.framework/Versions/3.14/bin/python3.14",
+      "install_dir_pattern": "cpython-{version}-macos-arm64-none",
+      "mandatory": true,
+      "production": true,
+      "license": "PSF-2.0",
+      "note": "macOS PKG extraction not implemented - requires system installer"
+    }
+  }
+}

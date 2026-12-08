@@ -50,6 +50,16 @@ application/environment/packages/downloads/
 
 
 # ============================================================
+# RUNTIME, TOOLS, AND DOWNLOADS
+# Downloaded and installed at runtime; never track in Git.
+# ============================================================
+
+application/environment/python/cpython-*/
+application/environment/tools/uv/
+application/environment/downloads/
+
+
+# ============================================================
 # LOCAL RUNTIME ALIASES
 # Track the versioned Python runtime directory instead.
 # ============================================================
