@@ -72,7 +72,7 @@ If you are interested in working with QuantVex:
 4. **Agree on the scope.** Before work begins, confirm the task or role, expected outcome, access, responsibilities and any applicable arrangements.
 5. **Build from there.** Further opportunities can be discussed as the collaboration develops.
 
-Contact us through the email address listed on our [GitHub profile](https://github.com/veriklarnexus). Please do not send credentials, private keys or other sensitive information in an initial enquiry.
+For contributor and collaboration enquiries, email **[dhaval@veriklarnexus.com](mailto:dhaval@veriklarnexus.com)**. Please introduce yourself, describe your relevant experience and explain how you would like to contribute. Do not send credentials, private keys or other sensitive information in an initial enquiry.
 
 ## 6. Working agreements and expectations
 
