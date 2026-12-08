@@ -7,7 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Use this template only after the project team has invited you and agreed on the task scope. To express interest in collaborating, contact us through the email address on the QuantVex GitHub profile. Do not post personal or confidential information here.
+        Use this template only after the project team has invited you and agreed on the task scope. To express interest in collaborating, contact us at dhaval@veriklarnexus.com. Do not post personal or confidential information here.
   - type: textarea
     id: goal
     attributes:
