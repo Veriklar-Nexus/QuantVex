@@ -410,40 +410,52 @@ def provision_component(
     """Download, verify, extract, and install a component."""
     install_path = project_root / spec.install_dir
     executable_path = install_path / spec.executable_path
+    _assert_project_local_path(project_root, install_path)
+    _assert_project_local_path(project_root, downloads_dir)
 
-    # Check if already installed and valid
-    if not force and executable_path.is_file():
-        # Verify version if verification command specified
-        if spec.verification_command:
-            try:
-                result = subprocess.run(
-                    [str(executable_path)] + spec.verification_command,
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                    check=False,
-                )
-                if (
-                    result.returncode == 0
-                    and spec.expected_version_output in result.stdout
-                ):
-                    print(
-                        f"  {spec.name} {spec.version} already installed and verified."
-                    )
-                    return ProvisionedComponent(
-                        spec, install_path, executable_path, result.stdout.strip()
-                    )
-            except (OSError, subprocess.TimeoutExpired):
-                pass  # Fall through to reinstall
+    def verify_installed_component() -> str | None:
+        command = spec.verification_command or (
+            ["--version"]
+            if spec.component_type in {"runtime", "tool"}
+            else []
+        )
+        if spec.component_type == "runtime":
+            default_expected = f"Python {spec.version}"
+        elif spec.component_type == "tool":
+            default_expected = f"{spec.name} {spec.version}"
         else:
-            print(f"  {spec.name} {spec.version} already installed.")
-            return ProvisionedComponent(spec, install_path, executable_path)
+            default_expected = ""
+        expected = spec.expected_version_output or default_expected
+        if not command:
+            return "" if spec.component_type != "runtime" else None
+        try:
+            result = subprocess.run(
+                [str(executable_path)] + command,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired, subprocess.SubprocessError):
+            return None
+        output = "\n".join(part.strip() for part in (result.stdout, result.stderr) if part.strip())
+        if result.returncode != 0 or (expected and expected not in output):
+            return None
+        return output.strip()
+
+    # Reuse only an executable whose pinned version is positively verified.
+    if not force and executable_path.is_file():
+        verified_output = verify_installed_component()
+        if verified_output is not None:
+            print(f"  {spec.name} {spec.version} already installed and verified.")
+            return ProvisionedComponent(spec, install_path, executable_path, verified_output)
 
     print(f"Provisioning {spec.name} {spec.version} for {spec.platform_key}...")
 
     # Download
     archive_name = Path(spec.url).name
     archive_path = downloads_dir / archive_name
+    _assert_project_local_path(project_root, archive_path)
 
     if archive_path.is_file():
         print(f"  Using cached download: {archive_name}")
@@ -454,9 +466,12 @@ def provision_component(
     verify_checksum(archive_path, spec.sha256)
 
     # Extract to temporary location first
+    temp_root = project_root / "application" / "environment" / "temp"
+    _assert_project_local_path(project_root, temp_root)
+    temp_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
         prefix=f"qv-{spec.name}-",
-        dir=project_root / "application" / "environment" / "temp",
+        dir=temp_root,
     ) as tmpdir:
         tmp_extract = Path(tmpdir) / "extract"
         extract_archive(archive_path, tmp_extract, spec)
@@ -482,32 +497,18 @@ def provision_component(
             f"Installation failed: executable not found at {executable_path}"
         )
 
-    # Verify version
-    version_output = ""
-    if spec.verification_command:
-        try:
-            result = subprocess.run(
-                [str(executable_path)] + spec.verification_command,
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
-            if result.returncode == 0:
-                version_output = result.stdout.strip()
-                if (
-                    spec.expected_version_output
-                    and spec.expected_version_output not in version_output
-                ):
-                    print(f"  WARNING: Version output unexpected: {version_output}")
-                else:
-                    print(f"  Verified: {version_output}")
-            else:
-                print(f"  WARNING: Version check failed: {result.stderr}")
-        except (OSError, subprocess.TimeoutExpired) as e:
-            print(f"  WARNING: Could not verify version: {e}")
+    # A downloaded mandatory component is not successful until its pinned
+    # version has been executed and positively verified.
+    version_output = verify_installed_component()
+    if version_output is None:
+        raise RuntimeError(
+            f"{spec.name} installation did not pass its pinned version check "
+            f"(expected {spec.expected_version_output or spec.version})."
+        )
+    if version_output:
+        print(f"  Verified: {version_output}")
 
-    print(f"  {spec.name} {spec.version} installed successfully.")
+    print(f"  {spec.name} {spec.version} installed and verified successfully.")
     return ProvisionedComponent(spec, install_path, executable_path, version_output)
 
 
@@ -516,63 +517,144 @@ def provision_component(
 # ============================================================
 
 
-def create_virtual_environment(python_exe: Path, venv_path: Path, uv_exe: Path) -> None:
-    """Create a virtual environment using uv."""
-    if venv_path.exists():
-        # Check if valid
-        venv_python = (
-            venv_path
-            / ("Scripts" if python_exe.suffix == ".exe" else "bin")
-            / f"python{python_exe.suffix}"
+def _is_reparse_point(path: Path) -> bool:
+    """Detect symlinks and Windows reparse points, including junctions."""
+    try:
+        if path.is_symlink() or os.path.islink(path):
+            return True
+        if os.name != "nt":
+            return False
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        get_attributes = kernel32.GetFileAttributesW
+        get_attributes.argtypes = [wintypes.LPCWSTR]
+        get_attributes.restype = wintypes.DWORD
+        attributes = get_attributes(str(path))
+        invalid = 0xFFFFFFFF
+        if attributes == invalid:
+            error = ctypes.get_last_error()
+            # Missing paths are not reparse points; other errors fail closed.
+            if error in (2, 3):
+                return False
+            raise OSError(error, "GetFileAttributesW failed", str(path))
+        return bool(attributes & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
+    except OSError:
+        raise
+    except Exception as exc:
+        raise RuntimeError(f"Could not safely inspect path {path}: {exc}") from exc
+
+
+def _assert_project_local_path(project_root: Path, target: Path) -> Path:
+    """Require a target below the project root with no reparse-point ancestors."""
+    root = project_root.resolve()
+    candidate = Path(os.path.abspath(target))
+    try:
+        relative = candidate.relative_to(root)
+    except ValueError as exc:
+        raise RuntimeError(f"Security error: path is outside the project root: {target}") from exc
+
+    current = root
+    if _is_reparse_point(current):
+        raise RuntimeError(f"Security error: project root is a reparse point: {current}")
+    for part in relative.parts:
+        current = current / part
+        if _is_reparse_point(current):
+            raise RuntimeError(
+                f"Security error: refusing to use reparse point in project path: {current}"
+            )
+    # Resolve existing parents and ensure resolution has not escaped the root.
+    resolved = candidate.resolve(strict=False)
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise RuntimeError(f"Security error: resolved path escapes project root: {target}") from exc
+    return candidate
+
+
+def create_virtual_environment(
+    python_exe: Path,
+    venv_path: Path,
+    uv_exe: Path,
+    project_root: Path | None = None,
+) -> None:
+    """Create/reuse the application venv only at its approved project-local path."""
+    if project_root is None:
+        raise RuntimeError("Project root must be supplied for safe virtual-environment creation.")
+    root = project_root.resolve()
+    expected_paths = {
+        (root / "application" / "environment" / ".venv").absolute(),
+        (root / "dev" / ".venv").absolute(),
+    }
+    target = _assert_project_local_path(root, venv_path)
+    if target not in expected_paths:
+        raise RuntimeError(
+            f"Security error: virtual environment path {target} is not an approved setup location."
         )
-        if venv_python.is_file():
-            try:
-                result = subprocess.run(
-                    [
-                        str(venv_python),
-                        "-c",
-                        "import sys; print(getattr(sys, "
-                        "'_base_executable', sys.base_prefix))",
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                    check=False,
-                )
-                if result.returncode == 0:
-                    base_executable = Path(result.stdout.strip()).resolve()
-                    if base_executable in {
-                        python_exe.resolve(),
-                        python_exe.parent.resolve(),
-                    }:
-                        print("  Virtual environment already exists and is valid.")
-                        return
-            except (OSError, subprocess.TimeoutExpired):
-                pass
+    _assert_project_local_path(root, python_exe)
+    _assert_project_local_path(root, uv_exe)
 
-    relative_venv = venv_path.relative_to(python_exe.parent.parent.parent)
+    scripts_dir = "Scripts" if python_exe.suffix.lower() == ".exe" else "bin"
+    venv_python = target / scripts_dir / f"python{python_exe.suffix}"
+    cfg_path = target / "pyvenv.cfg"
+    if target.is_dir() and venv_python.is_file() and cfg_path.is_file():
+        try:
+            result = subprocess.run(
+                [str(venv_python), "-c", "import sys; print(getattr(sys, '_base_executable', sys.base_prefix))"],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            cfg_text = cfg_path.read_text(encoding="utf-8", errors="replace")
+            cfg_home = next(
+                (line.split("=", 1)[1].strip().strip('"') for line in cfg_text.splitlines() if line.strip().startswith("home =")),
+                None,
+            )
+            if result.returncode == 0 and cfg_home:
+                base_executable = Path(result.stdout.strip()).resolve()
+                home_path = Path(cfg_home)
+                if (
+                    base_executable in {python_exe.resolve(), python_exe.parent.resolve()}
+                    and home_path.is_dir()
+                    and home_path.resolve() == python_exe.parent.resolve()
+                ):
+                    print("  Virtual environment already exists and is valid.")
+                    return
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+
+    relative_venv = target.relative_to(root)
     print(f"  Creating virtual environment at {relative_venv}...")
-    venv_path.parent.mkdir(parents=True, exist_ok=True)
-
-    # Use --clear to replace existing environment
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Re-check immediately before uv can clear or replace the target.
+    _assert_project_local_path(root, target)
     result = subprocess.run(
-        [str(uv_exe), "venv", "--clear", "--python", str(python_exe), str(venv_path)],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
+        [str(uv_exe), "venv", "--clear", "--python", str(python_exe), str(target)],
+        capture_output=True, text=True, timeout=120, check=False,
     )
-
     if result.returncode != 0:
         raise RuntimeError(f"Failed to create virtual environment: {result.stderr}")
+    if not venv_python.is_file() or not cfg_path.is_file():
+        raise RuntimeError("Virtual environment creation returned success but required files are missing.")
+    print("  Virtual environment created and validated.")
 
-    print("  Virtual environment created.")
+
+# ============================================================
+# Dependency Installation
+# ============================================================
 
 
 def install_dependencies(
-    uv_exe: Path, python_exe: Path, lock_file: Path, cache_dir: Path
+    uv_exe: Path,
+    python_exe: Path,
+    lock_file: Path,
+    cache_dir: Path,
+    project_root: Path,
 ) -> None:
-    """Install dependencies from lock file using uv."""
+    """Install and validate locked dependencies using project-local uv/cache paths."""
+    _assert_project_local_path(project_root, uv_exe)
+    _assert_project_local_path(project_root, python_exe)
+    _assert_project_local_path(project_root, lock_file)
+    _assert_project_local_path(project_root, cache_dir)
     if not lock_file.is_file():
         raise RuntimeError(f"Lock file not found: {lock_file}")
 
@@ -593,7 +675,13 @@ def install_dependencies(
     if result.returncode != 0:
         raise RuntimeError(f"Dependency installation failed: {result.stderr}")
 
-    print("  Dependencies installed.")
+    check = subprocess.run(
+        [str(uv_exe), "pip", "check", "--python", str(python_exe)],
+        capture_output=True, text=True, timeout=120, check=False, env=env,
+    )
+    if check.returncode != 0:
+        raise RuntimeError(f"Installed dependency validation failed: {check.stdout} {check.stderr}".strip())
+    print("  Dependencies installed and validated.")
 
 
 # ============================================================
@@ -637,6 +725,7 @@ class InstallationState:
 def load_installation_state(project_root: Path) -> InstallationState:
     """Load installation state from disk."""
     state_path = project_root / "data" / "registration" / "bootstrap_state.json"
+    _assert_project_local_path(project_root, state_path)
     if state_path.is_file():
         try:
             with state_path.open("r", encoding="utf-8") as f:
@@ -650,7 +739,9 @@ def save_installation_state(project_root: Path, state: InstallationState) -> Non
     """Save installation state to disk."""
     state.updated_at = datetime.now(UTC).isoformat()
     state_path = project_root / "data" / "registration" / "bootstrap_state.json"
+    _assert_project_local_path(project_root, state_path)
     state_path.parent.mkdir(parents=True, exist_ok=True)
+    _assert_project_local_path(project_root, state_path)
 
     tmp_path = state_path.with_suffix(".json.tmp")
     with tmp_path.open("w", encoding="utf-8") as f:
@@ -662,6 +753,35 @@ def save_installation_state(project_root: Path, state: InstallationState) -> Non
 # ============================================================
 # Main Bootstrap Logic
 # ============================================================
+
+
+def _check_python_version(python_exe: Path, expected_version: str, component_name: str) -> bool:
+    """Check if Python executable matches expected version."""
+    try:
+        result = subprocess.run(
+            [str(python_exe), "--version"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if result.returncode != 0:
+            print(f"  ERROR: {component_name} Python failed to execute.")
+            return False
+        actual_version = result.stdout.strip()
+        # Extract version number (e.g., "Python 3.14.10" -> "3.14.10")
+        if actual_version.lower().startswith("python "):
+            actual_version = actual_version[7:]
+        if actual_version != expected_version:
+            print(f"  ERROR: {component_name} Python version mismatch.")
+            print(f"  Expected: {expected_version}")
+            print(f"  Actual:   {actual_version}")
+            return False
+        print(f"  {component_name} Python version {actual_version} - OK")
+        return True
+    except (OSError, subprocess.TimeoutExpired, subprocess.SubprocessError) as e:
+        print(f"  ERROR: {component_name} Python version check failed: {e}")
+        return False
 
 
 def run_bootstrap(
@@ -677,6 +797,35 @@ def run_bootstrap(
     print(f"Platform: {platform.platform_key}")
     print(f"Project:  {project_root}")
     print(f"{'=' * 60}\n")
+
+    # Load installation state
+    state = load_installation_state(project_root)
+    state.platform_key = platform.platform_key
+
+    # Confirm this OS/architecture has a provisionable pinned runtime before
+    # validating or creating any environment directories.
+    python_spec = load_runtime_manifest(project_root, platform.platform_key)
+    if not python_spec:
+        print(f"ERROR: No supported pinned Python runtime is defined for {platform.platform_key}.")
+        print("       Setup stopped before creating or changing environment files.")
+        print("       Check application/environment/manifests/runtime_manifest.json")
+        return 1
+
+    # Get expected bootstrap Python version from manifest
+    deps_manifest = load_dependencies_manifest(project_root)
+    expected_bootstrap_version = deps_manifest.get("python_version", "3.14.10")
+    if python_spec.version != expected_bootstrap_version:
+        raise RuntimeError(
+            "Pinned Python version mismatch between runtime_manifest.json "
+            f"({python_spec.version}) and dependencies_manifest.json "
+            f"({expected_bootstrap_version})."
+        )
+
+    # Check bootstrap Python version (the one running this script)
+    bootstrap_python = Path(sys.executable)
+    if not _check_python_version(bootstrap_python, expected_bootstrap_version, "Bootstrap"):
+        print("ERROR: Bootstrap Python version mismatch. Please re-run bootstrap.")
+        return 1
 
     # Load installation state
     state = load_installation_state(project_root)
@@ -699,18 +848,13 @@ def run_bootstrap(
     app_venv = env_root / ".venv"
     dev_venv = project_root / "dev" / ".venv"
 
-    # Ensure directories exist
+    # All setup writes must remain inside the selected project tree.
     for d in [python_root, tools_root, downloads_dir, cache_dir, env_root / "temp"]:
+        _assert_project_local_path(project_root, d)
         d.mkdir(parents=True, exist_ok=True)
 
-    # Load manifests
-    python_spec = load_runtime_manifest(project_root, platform.platform_key)
+    # Load platform-specific tools after the runtime support check above.
     tool_specs = load_tools_manifest(project_root, platform.platform_key)
-
-    if not python_spec:
-        print(f"ERROR: No Python runtime defined for {platform.platform_key}")
-        print("       Check application/environment/manifests/runtime_manifest.json")
-        return 1
 
     if not tool_specs:
         print(f"WARNING: No tools defined for {platform.platform_key}")
@@ -754,7 +898,7 @@ def run_bootstrap(
     # Create application virtual environment
     print("\n--- Application Environment ---")
     python_exe = project_root / state.python["executable"]
-    create_virtual_environment(python_exe, app_venv, uv_exe)
+    create_virtual_environment(python_exe, app_venv, uv_exe, project_root)
 
     # Install application dependencies
     app_lock = (
@@ -770,20 +914,21 @@ def run_bootstrap(
             / ("Scripts" if platform.is_windows else "bin")
             / f"python{platform.executable_suffix}"
         )
-        install_dependencies(uv_exe, app_python, app_lock, cache_dir)
+        install_dependencies(uv_exe, app_python, app_lock, cache_dir, project_root)
         state.dependencies["application"] = {
             "lock_file": str(app_lock.relative_to(project_root)),
             "installed": True,
         }
     else:
-        print(
-            "  WARNING: Application lock file not found, skipping dependency install."
+        raise RuntimeError(
+            "Mandatory application lock file not found: "
+            f"{app_lock}. Setup cannot continue."
         )
 
     # Development environment
     if development and (project_root / "dev").is_dir():
         print("\n--- Development Environment ---")
-        create_virtual_environment(python_exe, dev_venv, uv_exe)
+        create_virtual_environment(python_exe, dev_venv, uv_exe, project_root)
 
         dev_lock = project_root / "dev" / "requirements-dev.lock"
         if dev_lock.is_file():
@@ -792,16 +937,13 @@ def run_bootstrap(
                 / ("Scripts" if platform.is_windows else "bin")
                 / f"python{platform.executable_suffix}"
             )
-            install_dependencies(uv_exe, dev_python, dev_lock, cache_dir)
+            install_dependencies(uv_exe, dev_python, dev_lock, cache_dir, project_root)
             state.dependencies["development"] = {
                 "lock_file": str(dev_lock.relative_to(project_root)),
                 "installed": True,
             }
         else:
             print("  WARNING: Development lock file not found.")
-
-    # Save installation state
-    save_installation_state(project_root, state)
 
     # Final verification
     print("\n--- Verification ---")
@@ -817,10 +959,11 @@ def run_bootstrap(
             timeout=10,
             check=False,
         )
-        if result.returncode == 0:
-            print(f"  Python: {result.stdout.strip()} - OK")
+        actual_python = (result.stdout or result.stderr).strip()
+        if result.returncode == 0 and actual_python == f"Python {python_spec.version}":
+            print(f"  Python: {actual_python} - OK")
         else:
-            print("  Python: FAILED")
+            print(f"  Python: FAILED (expected Python {python_spec.version}; got {actual_python or 'no version output'})")
             verify_ok = False
     except (OSError, subprocess.TimeoutExpired, subprocess.SubprocessError) as e:
         print(f"  Python: ERROR - {e}")
@@ -835,10 +978,12 @@ def run_bootstrap(
             timeout=10,
             check=False,
         )
-        if result.returncode == 0:
-            print(f"  uv: {result.stdout.strip()} - OK")
+        expected_uv = next((item.expected_version_output for item in tool_specs if item.name == "uv"), "")
+        actual_uv = (result.stdout or result.stderr).strip()
+        if result.returncode == 0 and (not expected_uv or expected_uv in actual_uv):
+            print(f"  uv: {actual_uv} - OK")
         else:
-            print("  uv: FAILED")
+            print(f"  uv: FAILED (expected {expected_uv or 'a successful version check'}; got {actual_uv or 'no version output'})")
             verify_ok = False
     except (OSError, subprocess.TimeoutExpired, subprocess.SubprocessError) as e:
         print(f"  uv: ERROR - {e}")
@@ -873,6 +1018,7 @@ def run_bootstrap(
 
     print(f"\n{'=' * 60}")
     if verify_ok:
+        save_installation_state(project_root, state)
         print("SUCCESS: QuantVex bootstrap completed successfully!")
         print(f"{'=' * 60}\n")
         print("Next steps:")

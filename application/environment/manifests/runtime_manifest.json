@@ -22,8 +22,8 @@
     },
     "windows-arm64": {
       "source": "python.org",
-      "url": "https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip",
-      "sha256": "90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159",
+      "url": "https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-arm64.zip",
+      "sha256": "REPLACE_WITH_ACTUAL_SHA256",
       "archive_format": "zip",
       "extraction": "direct",
       "executable_path": "python.exe",
@@ -31,7 +31,7 @@
       "mandatory": true,
       "production": true,
       "license": "PSF-2.0",
-      "note": "Uses Windows x86_64 embed for ARM64 (emulation)"
+      "note": "ARM64 embed zip must be downloaded and SHA256 verified manually"
     },
     "linux-x86_64": {
       "source": "python.org",

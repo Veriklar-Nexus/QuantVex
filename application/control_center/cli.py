@@ -7,7 +7,9 @@ It prepares the project-managed environments; it does not implement Agent featur
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
+import os
 import platform
 import re
 import subprocess
@@ -20,7 +22,7 @@ CLI_DIRECTORY = Path(__file__).resolve().parent
 if str(CLI_DIRECTORY) not in sys.path:
     sys.path.insert(0, str(CLI_DIRECTORY))
 
-import cli_experience as experience  # noqa: E402
+experience = importlib.import_module("cli_experience")
 
 
 def find_child(parent: Path, name: str) -> Path:
@@ -168,16 +170,63 @@ def environment_is_valid(venv_python: Path, base_python: Path) -> tuple[bool, st
         actual_prefix = Path(details["prefix"]).resolve()
         expected_base = base_python.resolve()
         actual_base = Path(details["base_executable"]).resolve()
+
         if actual_prefix != expected_prefix:
             return False, "virtual environment prefix does not match its directory"
-        if actual_base not in {expected_base, expected_base.parent.resolve()}:
+
+        # Strict base executable validation - must match exactly
+        if actual_base != expected_base:
+            if not actual_base.exists():
+                return False, "virtual environment base Python has been relocated"
             return False, "virtual environment uses an unexpected base Python"
+
+        # Validate pyvenv.cfg
         cfg = venv_python.parent.parent / "pyvenv.cfg"
         if not cfg.is_file():
             return False, "pyvenv.cfg is missing"
-        cfg_text = cfg.read_text(encoding="utf-8", errors="replace").casefold()
-        if "include-system-site-packages = false" not in cfg_text:
+
+        cfg_text = cfg.read_text(encoding="utf-8", errors="replace")
+
+        # Parse and validate home entry (Python installation directory)
+        home_path = None
+        site_packages_disabled = False
+        seen_keys = set()
+
+        for line in cfg_text.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if "=" in line:
+                key, value = line.split("=", 1)
+                key = key.strip().lower()
+                value = value.strip().strip("\"'")
+
+                # Reject duplicate entries
+                if key in seen_keys:
+                    return False, f"pyvenv.cfg contains duplicate '{key}' entry"
+                seen_keys.add(key)
+
+                if key == "home":
+                    home_path = value
+                elif key == "include-system-site-packages":
+                    site_packages_disabled = value.lower() == "false"
+
+        if not home_path:
+            return False, "pyvenv.cfg is missing 'home' entry"
+
+        # Verify the home directory matches the expected base Python installation.
+        home_dir = Path(home_path)
+        if not home_dir.is_dir():
+            return False, "pyvenv.cfg 'home' entry is invalid"
+
+        # Exact resolved-directory comparison
+        expected_install_dir = expected_base.parent.resolve()
+        if home_dir.resolve() != expected_install_dir:
+            return False, "pyvenv.cfg 'home' entry does not match base Python"
+
+        if not site_packages_disabled:
             return False, "system site-packages are not explicitly disabled"
+
         return True, f"Python {details['version']} — isolated"
     except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
         return False, f"could not inspect environment: {exc}"
@@ -275,20 +324,68 @@ def report_environment_not_ready() -> None:
     )
 
 
-def ensure_environment(uv_path: Path, base_python: Path, target: Path) -> None:
+def _is_reparse_point(path: Path) -> bool:
+    """Check whether a path is a Windows reparse point."""
+    if os.name != "nt":
+        return path.is_symlink()
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        attrs = kernel32.GetFileAttributesW(str(path))
+        if attrs == -1:
+            return False
+        return bool(attrs & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
+    except (AttributeError, OSError):
+        # Fallback to standard checks
+        return path.is_symlink() or os.path.islink(path)
+
+
+def ensure_environment(
+    uv_path: Path, base_python: Path, target: Path, project_root: Path
+) -> None:
+    # Safety check: target must be exactly an approved virtual-environment location
+    # Use the authoritative project root passed from the layout
+    project_root_resolved = project_root.resolve()
+    target_resolved = target.resolve()
+
+    # Approved venv locations from the layout
+    approved_venvs = {
+        (project_root_resolved / "application" / "environment" / ".venv").resolve(),
+        (project_root_resolved / "dev" / ".venv").resolve(),
+    }
+
+    if target_resolved not in approved_venvs:
+        raise RuntimeError(
+            "Security error: virtual environment path is not an approved location."
+        )
+
+    # Verify target is not a symlink or junction that could redirect --clear
+    if target.exists() and _is_reparse_point(target):
+        raise RuntimeError(
+            "Security error: virtual environment path is a symbolic link or junction."
+        )
+
     venv_python = venv_python_path(target)
     valid, _message = environment_is_valid(venv_python, base_python)
     if valid:
         return
+
+    # Determine recovery strategy based on environment state
     if target.exists() and not venv_python.exists():
+        # Environment exists but is invalid
+        # Missing Python executable - cannot safely recover
         raise RuntimeError(
             "Sorry, an existing environment is incomplete. No files were changed. "
             "Please run 'quantvex setup' again or contact support "
             "if the issue continues."
         )
+    # Environment has stale base Python or other issues - recreate it
+    # uv venv --clear will remove and recreate the existing venv
+
     target.parent.mkdir(parents=True, exist_ok=True)
     result = run(
-        [str(uv_path), "venv", "--python", str(base_python), str(target)],
+        [str(uv_path), "venv", "--clear", "--python", str(base_python), str(target)],
         check=False,
     )
     if result.returncode:

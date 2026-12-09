@@ -24,7 +24,7 @@ set "QV_CLI=%~dp0cli.py"
 
 if not exist "%QV_CLI%" (
     echo Sorry, QuantVex could not start because a required component is missing. Please check your installation and try again.
-    exit /b 2
+    exit /b 1
 )
 
 "%QV_PYTHON%" "%QV_CLI%" %*

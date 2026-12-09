@@ -1,17 +1,14 @@
 #!/bin/sh
-# ============================================================
-# QuantVex Universal Bootstrap - POSIX Wrapper
-# Runs on Linux/macOS. Downloads bootstrap Python and runs bootstrap.py
-# ============================================================
+# QuantVex root bootstrap entry point for POSIX systems.
+# POSIX runtime archives are not yet pinned and provisionable in runtime_manifest.json.
 
 set -eu
 
-# Find project root
 find_root() {
-    local dir="$1"
+    dir="$1"
     while [ "$dir" != "/" ]; do
         if [ -f "$dir/README.md" ] && [ -f "$dir/application/control_center/cli.py" ]; then
-            echo "$dir"
+            printf '%s\n' "$dir"
             return 0
         fi
         dir="$(dirname "$dir")"
@@ -19,108 +16,31 @@ find_root() {
     return 1
 }
 
-PROJECT_ROOT="$(find_root "$(pwd)")"
-if [ -z "$PROJECT_ROOT" ]; then
-    echo "Error: Not inside a QuantVex project. Run from project root or subdirectory." >&2
+PROJECT_ROOT="$(find_root "$(pwd)")" || {
+    echo "Error: Not inside a QuantVex project. Run from its root or a subdirectory." >&2
     exit 1
-fi
-
+}
 export QUANTVEX_PROJECT_ROOT="$PROJECT_ROOT"
-export QUANTVEX_BOOTSTRAP_MODE=1
+BOOTSTRAP_PYTHON_MANIFEST="$QUANTVEX_PROJECT_ROOT/application/environment/manifests/runtime_manifest.json"
 
-# Detect OS and architecture
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
 case "$OS" in
     linux) OS="linux" ;;
     darwin) OS="macos" ;;
-    *) echo "Unsupported OS: $(uname -s)" >&2; exit 2 ;;
+    *) echo "Error: Unsupported operating system: $(uname -s)" >&2; exit 2 ;;
 esac
 
 ARCH="$(uname -m | tr '[:upper:]' '[:lower:]')"
 case "$ARCH" in
     x86_64|amd64) ARCH="x86_64" ;;
     aarch64|arm64) ARCH="arm64" ;;
-    *) echo "Unsupported architecture: $(uname -m)" >&2; exit 2 ;;
+    *) echo "Error: Unsupported architecture: $(uname -m)" >&2; exit 2 ;;
 esac
 
 PLATFORM_KEY="${OS}-${ARCH}"
-
-# Bootstrap Python configuration
-BOOTSTRAP_PYTHON_VERSION="3.14.10"
-BOOTSTRAP_PYTHON_DIR="${PROJECT_ROOT}/application/environment/python/.bootstrap-${PLATFORM_KEY}"
-
-case "$PLATFORM_KEY" in
-    linux-x86_64)
-        BOOTSTRAP_PYTHON_URL="https://www.python.org/ftp/python/${BOOTSTRAP_PYTHON_VERSION}/python-${BOOTSTRAP_PYTHON_VERSION}-embed-amd64-linux.tar.gz"
-        BOOTSTRAP_PYTHON_SHA256="REPLACE_WITH_ACTUAL_SHA256"
-        BOOTSTRAP_PYTHON_EXE="${BOOTSTRAP_PYTHON_DIR}/python3"
-        ;;
-    linux-arm64)
-        BOOTSTRAP_PYTHON_URL="https://www.python.org/ftp/python/${BOOTSTRAP_PYTHON_VERSION}/python-${BOOTSTRAP_PYTHON_VERSION}-embed-aarch64-linux.tar.gz"
-        BOOTSTRAP_PYTHON_SHA256="REPLACE_WITH_ACTUAL_SHA256"
-        BOOTSTRAP_PYTHON_EXE="${BOOTSTRAP_PYTHON_DIR}/python3"
-        ;;
-    macos-x86_64)
-        BOOTSTRAP_PYTHON_URL="https://www.python.org/ftp/python/${BOOTSTRAP_PYTHON_VERSION}/python-${BOOTSTRAP_PYTHON_VERSION}-embed-amd64-macos.tar.gz"
-        BOOTSTRAP_PYTHON_SHA256="REPLACE_WITH_ACTUAL_SHA256"
-        BOOTSTRAP_PYTHON_EXE="${BOOTSTRAP_PYTHON_DIR}/python3"
-        ;;
-    macos-arm64)
-        BOOTSTRAP_PYTHON_URL="https://www.python.org/ftp/python/${BOOTSTRAP_PYTHON_VERSION}/python-${BOOTSTRAP_PYTHON_VERSION}-embed-arm64-macos.tar.gz"
-        BOOTSTRAP_PYTHON_SHA256="REPLACE_WITH_ACTUAL_SHA256"
-        BOOTSTRAP_PYTHON_EXE="${BOOTSTRAP_PYTHON_DIR}/python3"
-        ;;
-    *)
-        echo "No bootstrap Python available for ${PLATFORM_KEY}" >&2
-        exit 2
-        ;;
-esac
-
-# Download and verify bootstrap Python if needed
-if [ ! -x "$BOOTSTRAP_PYTHON_EXE" ]; then
-    echo "Downloading bootstrap Python for ${PLATFORM_KEY}..."
-    mkdir -p "$BOOTSTRAP_PYTHON_DIR"
-    TMP_ARCHIVE="$(mktemp -t qv-bootstrap-python-XXXXXX).tar.gz"
-
-    # Use curl or wget
-    if command -v curl >/dev/null 2>&1; then
-        curl -fsSL -o "$TMP_ARCHIVE" "$BOOTSTRAP_PYTHON_URL"
-    elif command -v wget >/dev/null 2>&1; then
-        wget -q -O "$TMP_ARCHIVE" "$BOOTSTRAP_PYTHON_URL"
-    else
-        echo "Error: Neither curl nor wget found. Cannot download bootstrap Python." >&2
-        exit 1
-    fi
-
-    # Verify SHA256
-    if command -v sha256sum >/dev/null 2>&1; then
-        ACTUAL_SHA256="$(sha256sum "$TMP_ARCHIVE" | cut -d' ' -f1)"
-    elif command -v shasum >/dev/null 2>&1; then
-        ACTUAL_SHA256="$(shasum -a 256 "$TMP_ARCHIVE" | cut -d' ' -f1)"
-    else
-        echo "Error: No SHA256 tool available." >&2
-        exit 1
-    fi
-
-    if [ "$ACTUAL_SHA256" != "$BOOTSTRAP_PYTHON_SHA256" ]; then
-        echo "Error: SHA256 mismatch for bootstrap Python." >&2
-        echo "Expected: $BOOTSTRAP_PYTHON_SHA256" >&2
-        echo "Actual:   $ACTUAL_SHA256" >&2
-        rm -f "$TMP_ARCHIVE"
-        exit 1
-    fi
-
-    # Extract
-    tar -xzf "$TMP_ARCHIVE" -C "$BOOTSTRAP_PYTHON_DIR"
-    rm -f "$TMP_ARCHIVE"
-
-    if [ ! -x "$BOOTSTRAP_PYTHON_EXE" ]; then
-        echo "Error: Bootstrap Python extraction failed." >&2
-        exit 1
-    fi
-
-    echo "Bootstrap Python ready."
-fi
-
-# Run the Python bootstrap logic
-exec "$BOOTSTRAP_PYTHON_EXE" -B -s -I "${PROJECT_ROOT}/bootstrap.py" "$@"
+printf 'QuantVex setup detected: %s\n' "$PLATFORM_KEY"
+echo "Error: A verified, pinned portable Python bootstrap runtime is not yet available for ${PLATFORM_KEY}."
+echo "       Setup stopped before downloading or changing files."
+echo "       Complete the platform runtime entry in application/environment/manifests/runtime_manifest.json first."
+# bootstrap.py and BOOTSTRAP_PYTHON are intentionally not launched without a verified platform archive.
+exit 2

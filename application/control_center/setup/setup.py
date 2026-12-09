@@ -66,10 +66,14 @@ def run_setup(layout: dict[str, Path]) -> int:
     experience.success("Required tools are available.")
 
     experience.progress("Preparing the QuantVex environment...")
-    ensure_environment(layout["uv"], base_python, layout["application_venv"])
+    ensure_environment(
+        layout["uv"], base_python, layout["application_venv"], layout["root"]
+    )
 
     if development:
-        ensure_environment(layout["uv"], base_python, layout["dev_venv"])
+        ensure_environment(
+            layout["uv"], base_python, layout["dev_venv"], layout["root"]
+        )
         dev_lock = layout["dev_root"] / "requirements-dev.lock"
         if not dev_lock.is_file():
             raise RuntimeError(

@@ -1,87 +1,133 @@
 @echo off
 rem ============================================================
 rem QuantVex Universal Bootstrap - Windows Wrapper
-rem Downloads bootstrap Python and runs bootstrap.py
 rem ============================================================
-
 setlocal EnableExtensions DisableDelayedExpansion
 
-rem Find project root
+rem Resolve the project root from the current directory.
 set "QV_START_DIR=%CD%"
 call :find_root "%QV_START_DIR%"
 if not defined QV_ROOT (
-    echo Error: Not inside a QuantVex project. Run from project root or subdirectory.
+    echo Error: Not inside a QuantVex project. Run from its root or a subdirectory.
     exit /b 1
 )
-
 set "QUANTVEX_PROJECT_ROOT=%QV_ROOT%"
 set "QUANTVEX_BOOTSTRAP_MODE=1"
 
-rem Detect architecture
-set "QV_ARCH="
-for /f "tokens=2 delims==" %%A in ('wmic os get osarchitecture /value 2^>nul') do set "QV_ARCH=%%A"
-if "%QV_ARCH%"=="64-bit" set "QV_ARCH=x86_64"
-if "%QV_ARCH%"=="32-bit" set "QV_ARCH=x86"
-if "%QV_ARCH%"=="ARM64" set "QV_ARCH=arm64"
-if not defined QV_ARCH set "QV_ARCH=x86_64"
-
+rem Detect native architecture, including 32-bit processes on 64-bit Windows.
+set "QV_ARCH=%PROCESSOR_ARCHITECTURE%"
+if defined PROCESSOR_ARCHITEW6432 set "QV_ARCH=%PROCESSOR_ARCHITEW6432%"
+if /I "%QV_ARCH%"=="AMD64" set "QV_ARCH=x86_64"
+if /I "%QV_ARCH%"=="X86" set "QV_ARCH=x86"
+if /I "%QV_ARCH%"=="ARM64" set "QV_ARCH=arm64"
+if not "%QV_ARCH%"=="x86_64" (
+    echo Error: No verified pinned Windows bootstrap runtime is available for %QV_ARCH%.
+    echo        Setup stopped without downloading an unverified runtime.
+    exit /b 1
+)
 set "PLATFORM_KEY=windows-%QV_ARCH%"
 
-rem Bootstrap Python configuration
-set "BOOTSTRAP_PYTHON_VERSION=3.14.10"
+rem The runtime manifest is the single source of truth for the pinned version and archive hash.
+set "QV_RUNTIME_MANIFEST=%QUANTVEX_PROJECT_ROOT%\application\environment\manifests\runtime_manifest.json"
+if not exist "%QV_RUNTIME_MANIFEST%" (
+    echo Error: Pinned runtime manifest is missing: %QV_RUNTIME_MANIFEST%
+    exit /b 1
+)
+for /f "tokens=1,* delims==" %%A in ('powershell -NoProfile -NonInteractive -Command "$m=Get-Content -LiteralPath '%QV_RUNTIME_MANIFEST%' -Raw | ConvertFrom-Json; $p=$m.platforms.'windows-x86_64'; if (-not $p) { exit 2 }; Write-Output ('QV_RUNTIME_VERSION='+$m.version); Write-Output ('QV_RUNTIME_URL='+$p.url); Write-Output ('QV_RUNTIME_SHA256='+$p.sha256)"') do set "%%A=%%B"
+if not defined QV_RUNTIME_VERSION (
+    echo Error: Could not read the pinned Python version from runtime_manifest.json.
+    exit /b 1
+)
+if not defined QV_RUNTIME_URL (
+    echo Error: Could not read the pinned Python download URL from runtime_manifest.json.
+    exit /b 1
+)
+if not defined QV_RUNTIME_SHA256 (
+    echo Error: Could not read the pinned Python SHA256 from runtime_manifest.json.
+    exit /b 1
+)
+powershell -NoProfile -NonInteractive -Command "if ('%QV_RUNTIME_SHA256%' -notmatch '^[A-Fa-f0-9]{64}$') { exit 1 }"
+if errorlevel 1 (
+    echo Error: The pinned Python SHA256 in runtime_manifest.json is missing or invalid.
+    exit /b 1
+)
+set "BOOTSTRAP_PYTHON_VERSION=%QV_RUNTIME_VERSION%"
 set "BOOTSTRAP_PYTHON_DIR=%QUANTVEX_PROJECT_ROOT%\application\environment\python\.bootstrap-%PLATFORM_KEY%"
 set "BOOTSTRAP_PYTHON_EXE=%BOOTSTRAP_PYTHON_DIR%\python.exe"
-set "BOOTSTRAP_PYTHON_URL=https://www.python.org/ftp/python/%BOOTSTRAP_PYTHON_VERSION%/python-%BOOTSTRAP_PYTHON_VERSION%-embed-amd64.zip"
-set "BOOTSTRAP_PYTHON_SHA256=90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159"
+set "BOOTSTRAP_PYTHON_URL=%QV_RUNTIME_URL%"
+set "BOOTSTRAP_PYTHON_SHA256=%QV_RUNTIME_SHA256%"
+set "QV_TEMP_DIR=%QUANTVEX_PROJECT_ROOT%\application\environment\temp"
+set "TMP_ARCHIVE=%QV_TEMP_DIR%\qv-bootstrap-python-%BOOTSTRAP_PYTHON_VERSION%-%RANDOM%.zip"
 
-rem Download and verify bootstrap Python if needed
-set "TMP_ARCHIVE=%QUANTVEX_PROJECT_ROOT%\application\environment\temp\qv-bootstrap-python-%RANDOM%.zip"
-if not exist "%BOOTSTRAP_PYTHON_EXE%" (
-    echo Downloading bootstrap Python for %PLATFORM_KEY%...
-    if not exist "%BOOTSTRAP_PYTHON_DIR%" mkdir "%BOOTSTRAP_PYTHON_DIR%"
-    if not exist "%QUANTVEX_PROJECT_ROOT%\application\environment\temp" mkdir "%QUANTVEX_PROJECT_ROOT%\application\environment\temp"
-
-    rem Use PowerShell to download
-    powershell -NoProfile -Command ^
-        "try { Invoke-WebRequest -Uri '%BOOTSTRAP_PYTHON_URL%' -OutFile '%TMP_ARCHIVE%' -UseBasicParsing } catch { exit 1 }"
-    if errorlevel 1 (
-        echo Error: Failed to download bootstrap Python.
-        if exist "%TMP_ARCHIVE%" del "%TMP_ARCHIVE%"
-        exit /b 1
-    )
-
-    rem Verify SHA256 using PowerShell
-    set "QV_HASH_VALID="
-    for /f "delims=" %%H in ('powershell -NoProfile -Command "Get-FileHash -Algorithm SHA256 '%TMP_ARCHIVE%' | Select-Object -ExpandProperty Hash"') do (
-        if /I "%%H"=="%BOOTSTRAP_PYTHON_SHA256%" set "QV_HASH_VALID=1"
-    )
-
-    if not defined QV_HASH_VALID (
-        echo Error: SHA256 verification failed for bootstrap Python.
-        echo Expected: %BOOTSTRAP_PYTHON_SHA256%
-        if exist "%TMP_ARCHIVE%" del "%TMP_ARCHIVE%"
-        exit /b 1
-    )
-    rem Extract using PowerShell
-    powershell -NoProfile -Command ^
-        "Expand-Archive -Path '%TMP_ARCHIVE%' -DestinationPath '%BOOTSTRAP_PYTHON_DIR%' -Force"
-    if errorlevel 1 (
-        echo Error: Failed to extract bootstrap Python.
-        if exist "%TMP_ARCHIVE%" del "%TMP_ARCHIVE%"
-        exit /b 1
-    )
-
-    if exist "%TMP_ARCHIVE%" del "%TMP_ARCHIVE%"
-
-    if not exist "%BOOTSTRAP_PYTHON_EXE%" (
-        echo Error: Bootstrap Python extraction failed.
-        exit /b 1
-    )
-
-    echo Bootstrap Python ready.
+rem Reject junctions/symlinks in every existing path used before Python starts.
+powershell -NoProfile -NonInteractive -Command "$paths=@('%QUANTVEX_PROJECT_ROOT%','%QUANTVEX_PROJECT_ROOT%application','%QUANTVEX_PROJECT_ROOT%application\environment','%QUANTVEX_PROJECT_ROOT%application\environment\python','%BOOTSTRAP_PYTHON_DIR%','%BOOTSTRAP_PYTHON_EXE%','%QV_TEMP_DIR%','%QV_RUNTIME_MANIFEST%','%QUANTVEX_PROJECT_ROOT%bootstrap.py'); foreach($p in $paths){ if(Test-Path -LiteralPath $p){ $i=Get-Item -LiteralPath $p -Force; if(($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){ Write-Error ('Refusing reparse point: '+$p); exit 1 } } }"
+if errorlevel 1 (
+    echo Error: A bootstrap path is a symbolic link or junction. Setup stopped.
+    exit /b 1
 )
 
-rem Run the Python bootstrap logic
+rem Reuse an existing bootstrap only when its exact version executes.
+if exist "%BOOTSTRAP_PYTHON_EXE%" (
+    echo Validating existing bootstrap Python...
+    "%BOOTSTRAP_PYTHON_EXE%" -c "import sys; raise SystemExit(0 if sys.version.split()[0] == '%BOOTSTRAP_PYTHON_VERSION%' else 1)" >nul 2>nul
+    if not errorlevel 1 goto :run_bootstrap
+    echo Existing bootstrap Python is invalid or has the wrong version; refreshing it.
+)
+goto :download_bootstrap
+
+:download_bootstrap
+echo Downloading pinned bootstrap Python %BOOTSTRAP_PYTHON_VERSION%...
+if not exist "%QV_TEMP_DIR%" mkdir "%QV_TEMP_DIR%"
+if errorlevel 1 (
+    echo Error: Could not create project-local temporary directory.
+    exit /b 1
+)
+if not exist "%BOOTSTRAP_PYTHON_DIR%" mkdir "%BOOTSTRAP_PYTHON_DIR%"
+if errorlevel 1 (
+    echo Error: Could not create project-local bootstrap directory.
+    exit /b 1
+)
+powershell -NoProfile -NonInteractive -Command "try { Invoke-WebRequest -Uri '%BOOTSTRAP_PYTHON_URL%' -OutFile '%TMP_ARCHIVE%' -UseBasicParsing -ErrorAction Stop } catch { Write-Error $_; exit 1 }"
+if errorlevel 1 (
+    echo Error: Failed to download bootstrap Python.
+    if exist "%TMP_ARCHIVE%" del "%TMP_ARCHIVE%" >nul 2>nul
+    exit /b 1
+)
+set "QV_ACTUAL_HASH="
+for /f "usebackq delims=" %%H in (`powershell -NoProfile -NonInteractive -Command "(Get-FileHash -LiteralPath '%TMP_ARCHIVE%' -Algorithm SHA256 -ErrorAction Stop).Hash"`) do set "QV_ACTUAL_HASH=%%H"
+if not defined QV_ACTUAL_HASH (
+    echo Error: Could not calculate bootstrap archive SHA256.
+    if exist "%TMP_ARCHIVE%" del "%TMP_ARCHIVE%" >nul 2>nul
+    exit /b 1
+)
+if /I not "%QV_ACTUAL_HASH%"=="%BOOTSTRAP_PYTHON_SHA256%" (
+    echo Error: Bootstrap Python SHA256 verification failed.
+    echo Expected: %BOOTSTRAP_PYTHON_SHA256%
+    echo Actual:   %QV_ACTUAL_HASH%
+    if exist "%TMP_ARCHIVE%" del "%TMP_ARCHIVE%" >nul 2>nul
+    exit /b 1
+)
+powershell -NoProfile -NonInteractive -Command "try { Expand-Archive -LiteralPath '%TMP_ARCHIVE%' -DestinationPath '%BOOTSTRAP_PYTHON_DIR%' -Force -ErrorAction Stop } catch { Write-Error $_; exit 1 }"
+if errorlevel 1 (
+    echo Error: Failed to extract bootstrap Python.
+    if exist "%TMP_ARCHIVE%" del "%TMP_ARCHIVE%" >nul 2>nul
+    exit /b 1
+)
+if exist "%TMP_ARCHIVE%" del "%TMP_ARCHIVE%" >nul 2>nul
+if not exist "%BOOTSTRAP_PYTHON_EXE%" (
+    echo Error: Bootstrap Python executable is missing after extraction.
+    exit /b 1
+)
+"%BOOTSTRAP_PYTHON_EXE%" -c "import sys; raise SystemExit(0 if sys.version.split()[0] == '%BOOTSTRAP_PYTHON_VERSION%' else 1)" >nul 2>nul
+if errorlevel 1 (
+    echo Error: Downloaded bootstrap Python does not match pinned version %BOOTSTRAP_PYTHON_VERSION%.
+    exit /b 1
+)
+echo Bootstrap Python %BOOTSTRAP_PYTHON_VERSION% verified.
+
+goto :run_bootstrap
+
+:run_bootstrap
 "%BOOTSTRAP_PYTHON_EXE%" -B -s -I "%QUANTVEX_PROJECT_ROOT%\bootstrap.py" %*
 exit /b %ERRORLEVEL%
 
