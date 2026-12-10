@@ -1,0 +1,19 @@
+#!/bin/sh
+# QuantVex versioning hook: record each completed local commit.
+# Git runs non-bare repository hooks from the working-tree root.
+if [ -x "application/environment/.venv/Scripts/python.exe" ]; then
+  PYTHON="application/environment/.venv/Scripts/python.exe"
+elif [ -x "application/environment/.venv/bin/python" ]; then
+  PYTHON="application/environment/.venv/bin/python"
+elif command -v python >/dev/null 2>&1; then
+  PYTHON=$(command -v python)
+elif command -v python3 >/dev/null 2>&1; then
+  PYTHON=$(command -v python3)
+else
+  echo "QuantVex versioning: Python unavailable; commit history will be reconciled later." >&2
+  exit 0
+fi
+"$PYTHON" -B "dev/versioning/versioning.py" record-commit || {
+  echo "QuantVex versioning: commit succeeded, but local history recording failed." >&2
+}
+exit 0

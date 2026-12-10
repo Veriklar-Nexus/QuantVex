@@ -1,4 +1,0 @@
-# Development-only tools. Never install these into the application environment.
-pre-commit
-pytest
-ruff

@@ -1,4 +1,4 @@
-# QuantVex
+﻿# QuantVex
 
 **A new approach to AI-assisted work is taking shape.**
 
@@ -9,7 +9,7 @@ We believe the next generation of AI tools should be more adaptable, capable and
 > [!IMPORTANT]
 > **Current stage: Pre-alpha**
 >
-> QuantVex is not yet a ready-to-use AI product. The repository contains an evolving application and command-line foundation. Model connectivity and full agent reasoning are not implemented; the current interactive receiver is a verified placeholder.
+> QuantVex is not yet a ready-to-use AI product. This stage establishes the portable environment bootstrap, native launchers, project registration, environment checks and the initial CLI. The interactive Multi-Minds runtime, model connectivity and agent reasoning are not implemented.
 
 ## Be part of what comes next
 
@@ -58,71 +58,56 @@ The exact task and its scope will be agreed before work begins. We distinguish i
 
 ## Project status
 
-QuantVex is in pre-alpha development. Interfaces and implementation details may change.
+QuantVex is at the `0.0.1-alpha.1` pre-alpha foundation stage. Interfaces and implementation details may change.
 
-| Area | Current state | Direction |
-|---|---|---|
-| Bootstrap | Root-level `setup.cmd` is available; the current bundled runtime and dependencies are Windows-focused. | More reliable setup, runtime discovery and verified platform support. |
-| CLI | Setup, status, doctor, start and update workflows are present. | More complete diagnostics and stable command behavior. |
-| Interactive console | Opens the current placeholder receiver. | A complete, model-connected agent experience. |
-| Agent behavior | Full request reasoning and execution are not implemented. | Build capability incrementally and verify each stage. |
-| External model providers | Complete provider connectivity is not implemented. | Reliable provider integration when that work is ready. |
-| Updates | Release and developer-source update paths are present in the development code. | Broader release, recovery and installation verification. |
+| Area | Current state |
+|---|---|
+| Environment bootstrap | Native Windows and POSIX bootstrap paths use pinned Python and uv versions, verify downloaded uv archives and keep runtime/cache data inside the project. |
+| Project setup | System detection and project registration are implemented for the supported platform identifiers. |
+| CLI | `help`, `version`, `awaken` and `status` are implemented and exposed through the root launchers. |
+| Environment state | The CLI records and checks project identity, runtime versions, lockfile metadata and environment paths. |
+| Interactive Multi-Minds runtime | Not implemented yet. |
+| Model providers and agent reasoning | Not implemented yet. |
+| Updates, repair and advanced diagnostics | Planned; not part of this CLI stage. |
 
 > QuantVex should not be relied on as a stable API or production deployment. The presence of a command or development component does not mean the complete future capability is available.
 
 ## Getting started
 
-The current setup flow is Windows-focused. Linux and macOS bootstrap paths exist, but complete native runtime and dependency support for those platforms has not been verified.
+The repository provides native Windows and POSIX launchers. The bootstrap downloads the pinned uv tool, prepares the pinned managed Python runtime and creates the project virtual environment. A system-wide Python installation is not required.
 
 ### Prerequisites
 
-- **Windows:** Use Command Prompt or PowerShell. The project bootstrap invokes the bundled QuantVex application setup; a separate system-wide Python installation is not listed as a prerequisite for the Windows path.
-- **Linux or macOS:** Use a POSIX-compatible shell and Python 3.13 or newer. Native runtime and dependency support on these platforms has not yet been fully verified.
+- **Windows:** Use Windows PowerShell or Command Prompt.
+- **Linux or macOS:** Use a POSIX-compatible shell with standard system utilities and `curl` available.
 - **Getting the source:** Downloading the repository archive does not require Git. Git is needed only if you choose to clone the repository or use Git-based workflows.
 - Keep the project in a directory where your user account has permission to read and write files.
 
-The bootstrap does not ask you to install project dependencies globally. Do not place API credentials or other secrets in source files, examples or public issue reports.
+The bootstrap keeps runtime, dependency, cache and temporary data inside `application/environment/`. Do not place API credentials or other secrets in source files, examples or public issue reports.
 
 1. Download or clone the repository.
 2. Keep the project in the directory where you want it installed.
-3. Open a terminal in the project directory and run the bootstrap.
+3. Open a terminal in the project directory and run the root launcher.
 
 **Windows Command Prompt**
 
 ```cmd
-setup.cmd
+quantvex.cmd awaken
 ```
 
 **Windows PowerShell**
 
 ```powershell
-.\setup.cmd
+.\quantvex.cmd awaken
 ```
 
 **Linux or macOS**
 
 ```sh
-sh ./setup.cmd
+./quantvex awaken
 ```
 
-The bootstrap is designed to prepare the project in place. It should not move the project directory, its `.git` metadata or neighboring directories.
-
-After setup, use the root launcher from the project directory.
-
-**Windows Command Prompt**
-
-```cmd
-quantvex status
-quantvex doctor
-quantvex start
-```
-
-**Windows PowerShell**
-
-```powershell
-.\quantvex.cmd status
-```
+After setup, check the environment with `quantvex status`.
 
 PowerShell does not search the current directory for bare commands, so use the explicit relative path unless you separately configure a command path.
 
@@ -130,24 +115,21 @@ PowerShell does not search the current directory for bare commands, so use the e
 
 | Command | Purpose |
 |---|---|
-| `quantvex setup` | Prepare the local application environment. |
-| `quantvex status` | Check installation readiness and report release availability. |
-| `quantvex doctor` | Run installation diagnostics. |
-| `quantvex start` | Open the current interactive receiver (placeholder). |
-| `quantvex update` | Update from an official GitHub Release when one is available. |
-| `quantvex update --main` | Update from the development branch in a developer installation. |
+| `quantvex help` | Show available commands. |
+| `quantvex version` | Show the installed product version. |
+| `quantvex awaken` | Prepare or synchronize the project environment. |
+| `quantvex status` | Inspect the current environment and report readiness. |
 
-Updates are user-initiated. The development-branch update is restricted to developer installations.
+Only implemented commands are listed here. Interactive runtime, diagnostics, repair, configuration and update commands will be documented when implemented.
 
 ## Repository overview
 
 ```text
-application/    Application implementation, runtime and control center
+application/    Application, environment runtime, native launchers and control center
 data/           Persistent installation and user-owned data
-dev/            Development configuration and tests
-quantvex_mind/  Core agent and prompt-receiver implementation
-setup.cmd       Project bootstrap entry point
-quantvex.cmd    Root Windows CLI forwarding launcher
+dev/            Developer documentation and versioning tools
+quantvex        Root POSIX launcher
+quantvex.cmd    Root Windows launcher
 ```
 
 ## Project documents

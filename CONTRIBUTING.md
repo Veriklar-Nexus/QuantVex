@@ -1,4 +1,4 @@
-# Contributing to QuantVex
+﻿# Contributing to QuantVex
 
 Thank you for your interest in QuantVex.
 

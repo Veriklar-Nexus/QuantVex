@@ -1,4 +1,4 @@
-# Security Policy
+﻿# Security Policy
 
 The security and responsible handling of information are important to QuantVex. This document explains the project's current security status and how to report a suspected vulnerability.
 

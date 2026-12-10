@@ -1,16 +1,43 @@
+# QuantVex - repository text and binary handling
+
+# Detect text files and normalize line endings in the repository.
 * text=auto
-*.cmd text eol=crlf
+
+# Windows-native scripts
+*.ps1 text eol=crlf
 *.bat text eol=crlf
+*.cmd text eol=crlf
+
+# POSIX scripts
+*.sh text eol=lf
+
+# Source code and configuration
 *.py text eol=lf
 *.toml text eol=lf
+*.json text eol=lf
 *.yaml text eol=lf
 *.yml text eol=lf
 *.md text eol=lf
+*.txt text eol=lf
 *.in text eol=lf
 *.lock text eol=lf
-*.json text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+
+# Binary files - do not normalize or convert
 *.exe binary
 *.dll binary
-*.pyd binary
+*.so binary
+*.dylib binary
 *.zip binary
-setup.cmd text eol=lf
+*.7z binary
+*.gz binary
+*.tar binary
+*.whl binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary

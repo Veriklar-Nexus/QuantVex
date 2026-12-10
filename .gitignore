@@ -1,99 +1,78 @@
-# ============================================================
-# HIDDEN FILES AND DIRECTORIES
-# Ignore hidden items by default; retain required project files.
-# ============================================================
+# QuantVex - generated, machine-local, and private workspace files
 
-.*
-!.gitignore
-!.gitattributes
-!dev/.pre-commit-config.yaml
+# User-specific editor and agent workspace configuration (not project source).
+/.agents/
+/.zed/
 
-# Personal editor configuration (Zed)
-.zed/
-
-
-# ============================================================
-# PRIVATE WORKING DOCUMENTS
-# Maintained locally; not distributed through Git.
-# ============================================================
-
-/QuantVex_Vision.md
+# Private project planning and working documents.
 /QuantVex_Development.md
+/QuantVex_Vision.md
 
+# (No local setup utilities are excluded; CLI-invoked scripts are shipped with the application.)
+# Project-local runtime: recreated by "quantvex awaken".
+/application/environment/.venv/
+/application/environment/packages/
+/application/environment/python/*
+!/application/environment/python/.gitignore
+/application/environment/tools/
+/application/environment/temp/
+/application/environment/xdg/
+/application/environment/state/
 
-# ============================================================
-# PYTHON ENVIRONMENTS
-# ============================================================
+# Local development version history is machine-local and regenerated from Git.
+/dev/versioning/version_history.json
+/dev/versioning/*.json.tmp
 
-**/.venv/
-**/venv/
-
-
-# ============================================================
-# PYTHON CACHE AND GENERATED FILES
-# ============================================================
-
+# Python bytecode and test/tool caches.
 __pycache__/
-*.py[co]
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pytype/
+.pyright/
+.pyre/
+.dmypy.json
+.tox/
+.nox/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+coverage/
 htmlcov/
+*.py,cover
 
+# Build and packaging output.
+build/
+dist/
+*.egg-info/
 
-# ============================================================
-# PROJECT TEMPORARY FILES AND PACKAGE CACHES
-# ============================================================
+# User-local setup diagnostics and machine-specific registration data.
+# Logs may contain host paths and error details; setup recreates them.
+/data/logs/
 
-dev/tmp/
-application/environment/temp/
-application/environment/python/.temp/
-application/environment/packages/cache/
-application/environment/packages/downloads/
+# Registration and detected system details are generated locally.
+/data/registration/registration.json
+/data/registration/system_info.json
 
+# Local environment variables and credentials.
+.env
+.env.*
+!.env.example
+!.env.template
 
-# ============================================================
-# RUNTIME, TOOLS, AND DOWNLOADS
-# Downloaded and installed at runtime; never track in Git.
-# ============================================================
-
-application/environment/python/cpython-*/
-application/environment/tools/uv/
-application/environment/downloads/
-
-
-# ============================================================
-# LOCAL RUNTIME ALIASES
-# Track the versioned Python runtime directory instead.
-# ============================================================
-
-application/environment/python/cpython-3.14-windows-x86_64-none/
-
-
-# ============================================================
-# DEVELOPMENT-ONLY UTILITIES
-# ============================================================
-
-dev/tools/
-
-
-# ============================================================
-# MUTABLE RUNTIME REGISTRATION AND USER DATA
-# ============================================================
-
-data/registration/
-data/settings/
-data/secrets/
-data/profiles/
-data/outputs/
-
-
-# ============================================================
-# LOG FILES
-# ============================================================
-
+# Temporary files, logs, caches, and editor/OS metadata.
+*.tmp
+*.partial
 *.log
-# Private local data and refresh backups
-/data/backup/
-/data/knowledge/
-/data/outputs/
-/data/profiles/
-/data/secrets/
-/data/settings/
+*.swp
+*.swo
+*~
+/tmp/
+/temp/
+.cache/
+.DS_Store
+Thumbs.db
+Desktop.ini

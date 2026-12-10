@@ -1,1 +1,0 @@
-"""QuantVex intelligence subsystem."""
