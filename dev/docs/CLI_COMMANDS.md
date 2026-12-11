@@ -8,7 +8,7 @@
 - [ ] `quantvex doctor` — Planned
 
 ## 2. Environment & Setup
-- [x] `quantvex awaken` — **Done** (environment preparation)
+- [x] `quantvex setup` — **Done** (environment preparation)
 - [x] `quantvex reset_setup` — **Done** (internal maintenance command; intentionally omitted from public help)
 - [x] `quantvex status` — **Done**
 - [ ] `quantvex repair` — Planned
@@ -60,7 +60,7 @@
 - [x] `quantvex --help`
 - [x] `quantvex -h`
 - [x] `quantvex version`
-- [x] `quantvex awaken`
+- [x] `quantvex setup`
 - [x] `quantvex reset_setup`
 - [x] `quantvex status`
 

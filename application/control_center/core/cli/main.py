@@ -1,7 +1,7 @@
 """QuantVex control center.
 
-The native bootstrap creates the first project-local Python environment.
-This CLI owns normal dependency synchronization and system status.
+The native launcher owns setup and environment recovery.
+This CLI provides readiness checks, diagnostics, and application startup.
 """
 from __future__ import annotations
 
@@ -9,10 +9,12 @@ import argparse
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import uuid
 from datetime import UTC, datetime
+from importlib import metadata
 from pathlib import Path
 
 CLI_FILE = Path(__file__).resolve()
@@ -21,7 +23,7 @@ ENV = ROOT / "application" / "environment"
 STATE_FILE = ENV / "state" / "environment.json"
 MANIFEST_FILE = ENV / "manifests" / "bootstrap_manifest.json"
 VERSION_FILE = ROOT / "application" / "control_center" / "app" / "version.json"
-VALID_COMMANDS = ("help", "version", "awaken", "status")
+VALID_COMMANDS = ("help", "version", "setup", "status", "start", "doctor")
 
 
 def experience(message: str = "", *, good: bool | None = None) -> None:
@@ -188,6 +190,42 @@ def write_state(manifest: dict) -> None:
     temporary.replace(STATE_FILE)
 
 
+def check_locked_packages(lock: Path) -> tuple[bool, str]:
+    """Check exact package pins needed by the current environment."""
+    try:
+        lines = lock.read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return False, "The dependency lockfile cannot be read."
+    for line in lines:
+        requirement = line.strip()
+        if not requirement or requirement.startswith("#") or requirement.startswith("-"):
+            continue
+        match = re.match(r"^([A-Za-z0-9][A-Za-z0-9_.-]*)==([^\s;\[]+)", requirement)
+        if not match:
+            continue
+        package, expected = match.groups()
+        try:
+            actual = metadata.version(package)
+        except metadata.PackageNotFoundError:
+            return False, f"Required package '{package}' is missing."
+        if actual != expected:
+            return False, f"Required package '{package}' has version {actual}; expected {expected}."
+    return True, ""
+
+
+def current_execution_environment() -> str:
+    """Identify whether this Linux process is running inside WSL."""
+    if platform.system().casefold() == "linux" and (
+        os.environ.get("WSL_INTEROP")
+        or (Path("/proc/version").is_file() and any(
+            marker in Path("/proc/version").read_text(encoding="utf-8", errors="ignore").casefold()
+            for marker in ("microsoft", "wsl")
+        ))
+    ):
+        return "wsl"
+    return "native"
+
+
 def check_session_environment() -> tuple[bool, str]:
     """Fast, read-only startup guard; no subprocesses, package scans, or downloads."""
     try:
@@ -197,8 +235,30 @@ def check_session_environment() -> tuple[bool, str]:
         registration = load_project_registration()
         manifest = load_manifest()
         version = load_version()
-        lock = paths()["lock"]
+        system_info_path = ROOT / "data" / "registration" / "system_info.json"
+        system_info = json.loads(system_info_path.read_text(encoding="utf-8-sig"))
+        if not isinstance(system_info, dict):
+            return False, "Saved system identification is invalid."
+        system_data = system_info.get("data", {})
+        if not isinstance(system_data, dict):
+            return False, "Saved system identification is incomplete."
+        expected_os = {"windows": "windows", "linux": "linux", "darwin": "macos"}.get(platform.system().casefold())
+        system_info_valid = (
+            system_info.get("schema_version") == 1
+            and system_info.get("status") == "success"
+            and system_info.get("stage") == "system_detection"
+            and system_data.get("os") == expected_os
+            and system_data.get("architecture") == platform_key().split("-", 1)[1]
+            and system_data.get("platform") == platform_key()
+            and system_data.get("execution_environment") == current_execution_environment()
+        )
+        locations = paths()
+        lock = locations["lock"]
         lock_stat = lock.stat()
+        packages_ready, packages_reason = check_locked_packages(lock)
+        if not packages_ready:
+            return False, packages_reason
+        uv_available = locations["uv"].is_file()
         expected_venv = (ENV / ".venv").resolve()
         expected_base = (ENV / "python").resolve()
         actual_prefix = Path(sys.prefix).resolve()
@@ -207,8 +267,10 @@ def check_session_environment() -> tuple[bool, str]:
         valid = (
             state.get("schema_version") == 2
             and state.get("project_id") == registration["project_id"]
-            and state.get("project_root") == str(ROOT)
-            and registration.get("project_location") == str(ROOT)
+            and Path(state.get("project_root", "")).resolve() == ROOT.resolve()
+            and Path(registration.get("project_location", "")).resolve() == ROOT.resolve()
+            and uv_available
+            and system_info_valid
             and state.get("platform") == platform_key()
             and state.get("product_version") == version.get("version")
             and state.get("python_version") == manifest.get("python_version")
@@ -222,65 +284,26 @@ def check_session_environment() -> tuple[bool, str]:
             and f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}" == manifest.get("python_version")
         )
         return (True, "") if valid else (False, "Project environment identity or pinned configuration has changed.")
-    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, json.JSONDecodeError):
         return False, "Project environment registration is missing, invalid, or outdated."
 
 
 def run_setup() -> int:
-    """Synchronize an existing environment; native bootstrap handles first install."""
-    locations = paths()
-    python, uv, lock = locations["python"], locations["uv"], locations["lock"]
-
-    if not python.is_file():
-        experience("The project Python environment does not exist yet.", good=False)
-        print("      Run the native first-time bootstrap through the QuantVex launcher.")
+    """Confirm that the native launcher completed the setup workflow."""
+    ready, reason = check_session_environment()
+    if not ready:
+        experience("Setup could not verify the prepared environment.", good=False)
+        print(f"      {reason}")
+        print("      Run 'quantvex doctor' to identify the issue.")
         return 2
-    if not uv.is_file():
-        experience("The project-local uv tool is missing; environment recovery is required.", good=False)
-        return 2
-    if not lock.is_file():
-        write_setup_error("\\application\\environment\\manifests\\application-requirements.lock",
-                          FileNotFoundError("Pinned dependency lockfile is missing."))
-        print("Sorry, there was an issue in \\application\\environment\\manifests\\application-requirements.lock.")
-        print("Detailed error information has been saved to the QuantVex setup log.")
-        return 2
-
-    try:
-        manifest = load_manifest()
-    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        write_setup_error("\\application\\environment\\manifests\\bootstrap_manifest.json", exc)
-        print("Sorry, there was an issue in \\application\\environment\\manifests\\bootstrap_manifest.json.")
-        print("Detailed error information has been saved to the QuantVex setup log.")
-        return 2
-
-    expected_python = str(manifest["python_version"])
-    probe = run_command([str(python), "-B", "-c", "import platform; print(platform.python_version())"])
-    if probe.returncode or probe.stdout.strip() != expected_python:
-        experience("The existing virtual environment is invalid or uses the wrong Python version.", good=False)
-        print("      A first-stage environment recovery is required.")
-        return 2
-
-    uv_probe = run_command([str(uv), "--version"])
-    expected_uv = f"uv {manifest['uv_version']}"
-    if uv_probe.returncode or not uv_probe.stdout.strip().startswith(expected_uv):
-        experience("The project-local uv version does not match the pinned manifest.", good=False)
-        return 2
-
-    sync = run_command([str(uv), "pip", "sync", "--python", str(python), str(lock)])
-    if sync.returncode:
-        write_setup_error("\\application\\environment\\manifests\\application-requirements.lock",
-                          RuntimeError(f"Dependency synchronization failed (exit {sync.returncode}).\\nSTDOUT:\\n{sync.stdout}\\nSTDERR:\\n{sync.stderr}"))
-        print("Sorry, there was an issue in \\application\\environment\\manifests\\application-requirements.lock.", file=sys.stderr)
-        print("Detailed error information has been saved to the QuantVex setup log.", file=sys.stderr)
-        return sync.returncode
-
-    write_state(manifest)
-    print("\nWow! QuantVex Minds are awake!", flush=True)
+    experience("QuantVex is ready!", good=True)
     return 0
 
 
 def inspect() -> tuple[list[tuple[str, bool, str]], dict | None]:
     checks: list[tuple[str, bool, str]] = []
+    # Status and Start must share the same authoritative readiness gate.
+    readiness_ok, readiness_reason = check_session_environment()
     try:
         manifest = load_manifest()
         checks.append(("Pinned environment manifest", True, str(MANIFEST_FILE)))
@@ -310,7 +333,7 @@ def inspect() -> tuple[list[tuple[str, bool, str]], dict | None]:
         )
         checks.append(("Environment verification record", state_ok, str(STATE_FILE)))
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
-        checks.append(("Environment verification record", False, "Run quantvex awaken."))
+        checks.append(("Environment verification record", False, "Run quantvex setup."))
 
     if locations["python"].is_file():
         probe = run_command([str(locations["python"]), "-B", "-c", "import platform; print(platform.python_version())"], create_local_paths=False)
@@ -330,6 +353,11 @@ def inspect() -> tuple[list[tuple[str, bool, str]], dict | None]:
     else:
         checks.append(("Pinned uv version", False, "Project-local uv is missing."))
 
+    checks.append((
+        "Environment and pinned package readiness",
+        readiness_ok,
+        readiness_reason or "Environment identity and all locked package versions are verified.",
+    ))
     return checks, state
 
 
@@ -349,24 +377,92 @@ def show_status() -> int:
             print(f"      Python: {state.get('python_version', 'unknown')}")
             print(f"      uv: {state.get('uv_version', 'unknown')}")
     else:
-        experience("Oh! Sorry, QuantVex Minds are sleeping.", good=False)
-        print("What you can do: Run 'quantvex awaken' to bring them to life.")
+        experience("Sorry! QuantVex isn't set up yet.", good=False)
+        print("What you can do: Run 'quantvex setup' to get it ready, then try again.")
     if environment_ready:
         experience("QuantVex is ready.", good=True)
         return 0
-    return 0
+    return 2
+
+
+def show_doctor() -> int:
+    """Run full installation diagnostics without changing project files."""
+    checks, state = inspect()
+    registration_ok = False
+    system_info_ok = False
+    try:
+        registration = load_project_registration()
+        registration_ok = Path(registration.get("project_location", "")).resolve() == ROOT.resolve()
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        registration = None
+    checks.append(("Project registration and location", registration_ok,
+                   str(ROOT / "data" / "registration" / "registration.json")))
+
+    try:
+        system_info_path = ROOT / "data" / "registration" / "system_info.json"
+        system_info = json.loads(system_info_path.read_text(encoding="utf-8-sig"))
+        data = system_info.get("data", {})
+        expected_os = {"windows": "windows", "linux": "linux", "darwin": "macos"}.get(platform.system().casefold())
+        expected_environment = current_execution_environment()
+        system_info_ok = (
+            system_info.get("schema_version") == 1
+            and system_info.get("status") == "success"
+            and system_info.get("stage") == "system_detection"
+            and data.get("os") == expected_os
+            and data.get("architecture") == platform_key().split("-", 1)[1]
+            and data.get("execution_environment") == expected_environment
+            and data.get("platform") == platform_key()
+        )
+        checks.append(("Saved system identification", system_info_ok, str(system_info_path)))
+    except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError):
+        checks.append(("Saved system identification", False, "System information is missing or invalid."))
+
+    mind_entry = ROOT / "quantvex_mind" / "quantvex.py"
+    checks.append(("QuantVex application entry point", mind_entry.is_file(), str(mind_entry)))
+
+    locations = paths()
+    locked_packages_ok, locked_packages_detail = check_locked_packages(locations["lock"])
+    checks.append(("Pinned package versions", locked_packages_ok,
+                   locked_packages_detail or str(locations["lock"])))
+    if locations["python"].is_file() and locations["uv"].is_file():
+        package_check = run_command(
+            [str(locations["uv"]), "pip", "check", "--python", str(locations["python"])],
+            create_local_paths=False,
+        )
+        checks.append(("Installed package consistency", package_check.returncode == 0,
+                       package_check.stdout.strip() or package_check.stderr.strip() or "uv pip check"))
+    else:
+        checks.append(("Installed package consistency", False,
+                       "Project Python or project-local uv is unavailable."))
+
+    print("\nQuantVex Doctor - Full diagnostics\n")
+    for label, passed, detail in checks:
+        experience(f"{label}: {'Passed' if passed else 'Failed'}", good=passed)
+        if not passed:
+            print(f"      {detail}")
+    if all(item[1] for item in checks):
+        experience("No installation issues were found.", good=True)
+        return 0
+    print()
+    if not registration_ok or not system_info_ok:
+        print("What you can do: Run 'quantvex setup' to register and prepare this project.")
+    else:
+        print("What you can do: Run 'quantvex setup' to rebuild or synchronize the project environment.")
+    return 2
 
 
 def start_quantvex() -> int:
     ready, reason = check_session_environment()
     if not ready:
-        experience("The project environment needs attention before this session can start.", good=False)
-        print("      Run 'quantvex awaken' to repair this project's environment.")
+        experience("QuantVex needs attention before it can start.", good=False)
+        print(f"      {reason}")
+        print("What you can do: Run 'quantvex doctor' to diagnose the issue.")
         return 2
     mind = ROOT / "quantvex_mind" / "quantvex.py"
     if not mind.is_file():
-        experience("The CLI is running, but the QuantVex Mind component is not present in this local checkout.", good=False)
-        print("      The application module must be implemented or restored before an interactive session can start.")
+        experience("QuantVex needs attention before it can start.", good=False)
+        print("      The QuantVex application entry point is missing.")
+        print("What you can do: Run 'quantvex doctor' to diagnose the issue.")
         return 2
     python = paths()["python"]
     code = (
@@ -390,9 +486,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if hasattr(sys.stdout, "reconfigure"):
             sys.stdout.reconfigure(encoding="utf-8")
-        print("✓ QuantVex is already awake!")
-        print("Hey! I'm already awake. Everything is perfect, and my nervous system is healthy.")
-        print("Let's get to work!")
+        print("Hey! QuantVex is already set up.")
+        print("✓ Let's get to work!")
         return 0
 
     if command_args and command_args[0] not in set(VALID_COMMANDS) | {"--help", "-h"}:
@@ -416,35 +511,34 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(command_args)
     if args.command == "help":
         print(
-            """QuantVex - Local-first Multi-Minds AI Platform
-Welcome! Let's explore my minds and how to work with them.
+            """QuantVex - Local-first Multi-Agent AI Platform
+Welcome! I'm QuantVex. I'll help you get started.
 
-Getting started:
-  Run 'quantvex awaken' to bring my minds to life.
-  Use 'quantvex status' to check that my home is ready.
+Getting Started:
+  Run 'quantvex setup' to prepare your environment.
 
 Usage:
   quantvex <command>
 
-Available commands:
-  quantvex help          Show available commands.
-  quantvex version       Show the installed product version.
-  quantvex awaken        Awaken the QuantVex Minds.
-  quantvex status        Show current system status.
+Available Commands:
+  quantvex help       Show available commands and usage.
+  quantvex version    Show the installed QuantVex version.
+  quantvex setup      Prepare or repair the project environment.
+  quantvex status     Show current environment readiness.
+  quantvex start      Start QuantVex.
+  quantvex doctor     Run detailed system and environment diagnostics.
 """
         )
         return 0
     if args.command == "version":
         return show_version()
-    if args.command == "awaken":
+    if args.command == "setup":
         return run_setup()
     if args.command == "status":
         return show_status()
+    if args.command == "doctor":
+        return show_doctor()
     if args.command == "start":
-        checks, _ = inspect()
-        if not all(item[1] for item in checks):
-            experience("QuantVex Minds are sleeping. What you can do: Run 'quantvex awaken' to bring them to life.", good=False)
-            return 2
         return start_quantvex()
     return 0
 

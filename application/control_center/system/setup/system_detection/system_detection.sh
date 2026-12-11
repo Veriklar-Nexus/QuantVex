@@ -26,12 +26,14 @@ qv_extract_named_value() {
 qv_detect_operating_system() {
   context=$1
   kernel=$(uname -s 2>/dev/null || true)
-  # Ordered checks: macOS, Linux, Windows. Stop at first successful match.
+  # POSIX setup supports native Linux and macOS only.
   case "$kernel" in
     Darwin) qv_result success system_detection.operating_system os macos "" ;;
     Linux) qv_result success system_detection.operating_system os linux "" ;;
-    MINGW*|MSYS*|CYGWIN*) qv_result success system_detection.operating_system os windows "" ;;
-    *) qv_result error system_detection.operating_system "" "" "Unsupported operating system: $kernel" ;;
+    MINGW*|MSYS*|CYGWIN*)
+      qv_result error system_detection.operating_system "" "" "POSIX setup supports Linux and macOS only; Windows compatibility shells are not supported. Use the native Windows launcher."
+      ;;
+    *) qv_result error system_detection.operating_system "" "" "Unsupported POSIX operating system: $kernel" ;;
   esac
 }
 
@@ -51,7 +53,6 @@ qv_detect_os_version() {
     macos)
       if command -v sw_vers >/dev/null 2>&1; then version=$(sw_vers -productVersion 2>/dev/null || uname -r); else version=$(uname -r 2>/dev/null || printf unknown); fi
       ;;
-    windows) version=unknown ;;
     *) version=$(uname -r 2>/dev/null || printf unknown) ;;
   esac
   qv_result success system_detection.os_version os_version "$version" ""
@@ -62,8 +63,6 @@ qv_detect_execution_environment() {
   environment=native
   if [ "$os" = linux ]; then
     if [ -n "${WSL_INTEROP:-}" ] || grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null; then environment=wsl; fi
-  elif [ "$os" = windows ]; then
-    environment=compatibility
   fi
   qv_result success system_detection.execution_environment execution_environment "$environment" ""
 }
@@ -88,7 +87,7 @@ qv_detect_system() {
 
   platform="$os-$architecture"
   case "$platform" in
-    macos-x86_64|macos-arm64|linux-x86_64|linux-arm64|windows-x86_64|windows-arm64) ;;
+    macos-x86_64|macos-arm64|linux-x86_64|linux-arm64) ;;
     *) qv_result error system_detection "" "" "Unsupported platform: $platform"; return 2 ;;
   esac
 

@@ -1,5 +1,5 @@
 # QuantVex project registration stage.
-# Reuses a Project ID only when the saved absolute location matches exactly.
+# Reuses a Project ID when the saved Windows path identifies the same location.
 
 function New-QVProjectRegistrationResult {
     param(
@@ -72,7 +72,7 @@ function Register-QVProject {
             [string]::Equals(
                 [string]$existing.project_location,
                 $projectLocation,
-                [StringComparison]::Ordinal
+                [StringComparison]::OrdinalIgnoreCase
             )) {
             return New-QVProjectRegistrationResult -Status 'success' -Data @{
                 project_id = ([Guid]$existing.project_id).ToString('D').ToLowerInvariant()

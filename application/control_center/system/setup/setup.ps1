@@ -38,8 +38,42 @@ function Get-QVHostOS {
     return $null
 }
 
+function Get-QVHostArchitecture {
+    $raw = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+    switch ($raw) {
+        'x64' { return 'x86_64' }
+        'arm64' { return 'arm64' }
+        default { return $raw }
+    }
+}
+
+function Get-QVHostOSVersion {
+    param([string]$CurrentOS)
+    if ($CurrentOS -eq 'macos' -and (Get-Command sw_vers -ErrorAction SilentlyContinue)) {
+        $version = (& sw_vers -productVersion 2>$null | Out-String).Trim()
+    }
+    elseif ($CurrentOS -eq 'linux') {
+        $version = (& uname -r 2>$null | Out-String).Trim()
+    }
+    else {
+        $version = [Environment]::OSVersion.Version.ToString()
+    }
+    if ([string]::IsNullOrWhiteSpace($version)) { return 'unknown' }
+    return $version
+}
+
+function Get-QVHostExecutionEnvironment {
+    param([string]$CurrentOS)
+    if ($CurrentOS -eq 'linux' -and (
+        $env:WSL_INTEROP -or
+        ((Test-Path -LiteralPath '/proc/version') -and
+         (Select-String -Path '/proc/version' -Pattern 'microsoft|wsl' -Quiet))
+    )) { return 'wsl' }
+    return 'native'
+}
+
 function Test-QVSystemInfo {
-    param([string]$Path, [string]$CurrentOS)
+    param([string]$Path, [string]$CurrentOS, [string]$CurrentArchitecture, [string]$CurrentOSVersion, [string]$CurrentExecutionEnvironment)
 
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
 
@@ -55,6 +89,9 @@ function Test-QVSystemInfo {
         }
 
         if ($saved.data.os -ne $CurrentOS -or
+            $saved.data.architecture -ne $CurrentArchitecture -or
+            $saved.data.os_version -ne $CurrentOSVersion -or
+            $saved.data.execution_environment -ne $CurrentExecutionEnvironment -or
             $saved.data.platform -ne "$($saved.data.os)-$($saved.data.architecture)") {
             return $null
         }
@@ -75,7 +112,10 @@ if ($null -eq $currentOS) {
     throw 'Unable to identify a supported operating system.'
 }
 
-$result = Test-QVSystemInfo -Path $systemInfoPath -CurrentOS $currentOS
+$currentArchitecture = Get-QVHostArchitecture
+$currentOSVersion = Get-QVHostOSVersion -CurrentOS $currentOS
+$currentExecutionEnvironment = Get-QVHostExecutionEnvironment -CurrentOS $currentOS
+$result = Test-QVSystemInfo -Path $systemInfoPath -CurrentOS $currentOS -CurrentArchitecture $currentArchitecture -CurrentOSVersion $currentOSVersion -CurrentExecutionEnvironment $currentExecutionEnvironment
 if ($null -ne $result) {
 
 }
@@ -123,7 +163,7 @@ if ($projectRegistration.status -ne 'success') {
     throw ("Project registration failed: " + ($projectRegistration.errors -join '; '))
 }
 
-Write-Host 'Preparing a home for my minds...' -ForegroundColor Cyan
+Write-Host "Let's get QuantVex ready..." -ForegroundColor Cyan
 $check = [string][char]0x2713
 Write-Host ("$check System identified") -ForegroundColor Green
 Write-Host ("$check Project registered") -ForegroundColor Green

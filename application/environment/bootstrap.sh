@@ -2,6 +2,24 @@
 # QuantVex environment bootstrap for Linux and macOS.
 set -eu
 
+command -v uname >/dev/null 2>&1 || { echo 'Required command is unavailable: uname' >&2; exit 2; }
+HOST_KERNEL=$(uname -s 2>/dev/null || true)
+case "$HOST_KERNEL" in
+  Darwin) HOST_OS=macos ;;
+  Linux) HOST_OS=linux ;;
+  MINGW*|MSYS*|CYGWIN*)
+    echo 'POSIX bootstrap supports Linux and macOS only. Use the native Windows launcher.' >&2
+    exit 2
+    ;;
+  *) echo "Unsupported POSIX operating system: $HOST_KERNEL" >&2; exit 2 ;;
+esac
+HOST_MACHINE=$(uname -m 2>/dev/null || true)
+case "$HOST_MACHINE" in
+  x86_64|amd64|x64) HOST_ARCH=x86_64 ;;
+  aarch64|arm64) HOST_ARCH=arm64 ;;
+  *) echo "Unsupported POSIX architecture: $HOST_MACHINE" >&2; exit 2 ;;
+esac
+
 for tool in uname tr awk sed head cut mkdir curl tar find cp chmod mv rm date dirname sleep kill wc stat grep; do
   command -v "$tool" >/dev/null 2>&1 || { printf '%s\n' "Required command is unavailable: $tool" >&2; exit 2; }
 done
@@ -27,7 +45,7 @@ ENV_ROOT="$ROOT/application/environment"
 MANIFEST="$ENV_ROOT/manifests/bootstrap_manifest.json"
 [ -f "$MANIFEST" ] || { echo "Environment manifest is missing: $MANIFEST" >&2; exit 2; }
 REGISTRATION="$ROOT/data/registration/registration.json"
-[ -f "$REGISTRATION" ] || { echo 'Project registration is missing. Run quantvex awaken again.' >&2; exit 2; }
+[ -f "$REGISTRATION" ] || { echo 'Project registration is missing after the setup registration stage.' >&2; exit 2; }
 PROJECT_ID=$(sed -n 's/.*"project_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$REGISTRATION" | head -n 1)
 PROJECT_LOCATION=$(sed -n 's/.*"project_location"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$REGISTRATION" | head -n 1)
 case "$PROJECT_ID" in ????????-????-????-????-????????????) ;; *) echo 'Project registration UUID is invalid.' >&2; exit 2 ;; esac
@@ -53,6 +71,10 @@ grep -Eq '"stage"[[:space:]]*:[[:space:]]*"system_detection"' "$SYSTEM_INFO" || 
 OS=$(system_info_field os)
 ARCH=$(system_info_field architecture)
 KEY=$(system_info_field platform)
+[ "$OS" = "$HOST_OS" ] && [ "$ARCH" = "$HOST_ARCH" ] || {
+  echo "Saved system information does not match the current POSIX host. Run QuantVex setup to refresh it." >&2
+  exit 2
+}
 [ -n "$OS" ] && [ -n "$ARCH" ] && [ "$KEY" = "$OS-$ARCH" ] || {
   echo "System information contains an invalid platform definition." >&2
   exit 2

@@ -29,7 +29,10 @@ get_current_os() {
   case "$kernel" in
     Darwin) printf macos ;;
     Linux) printf linux ;;
-    MINGW*|MSYS*|CYGWIN*) printf windows ;;
+    MINGW*|MSYS*|CYGWIN*)
+      printf '%s\n' 'POSIX setup supports Linux and macOS only. Windows compatibility shells are not supported; use the native Windows launcher.' >&2
+      return 1
+      ;;
     *) return 1 ;;
   esac
 }
@@ -40,9 +43,50 @@ extract_field() {
   sed -n "s/.*\"$field\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$file" | sed -n '1p'
 }
 
+get_current_architecture() {
+  machine=$(uname -m 2>/dev/null || true)
+  case "$machine" in
+    x86_64|amd64|x64) printf x86_64 ;;
+    aarch64|arm64) printf arm64 ;;
+    *) return 1 ;;
+  esac
+}
+
+get_current_os_version() {
+  expected_os=$1
+  case "$expected_os" in
+    macos)
+      if command -v sw_vers >/dev/null 2>&1; then
+        sw_vers -productVersion 2>/dev/null || uname -r
+      else
+        uname -r
+      fi
+      ;;
+    linux) uname -r ;;
+    *) printf unknown ;;
+  esac
+}
+
+get_current_execution_environment() {
+  expected_os=$1
+  case "$expected_os" in
+    linux)
+      if [ -n "${WSL_INTEROP:-}" ] || grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null; then
+        printf wsl
+      else
+        printf native
+      fi
+      ;;
+    *) printf native ;;
+  esac
+}
+
 is_valid_system_info() {
   file=$1
   expected_os=$2
+  expected_architecture=$3
+  expected_os_version=$4
+  expected_execution_environment=$5
   [ -f "$file" ] || return 1
 
   grep -Eq '"schema_version"[[:space:]]*:[[:space:]]*1([,[:space:]]|$)' "$file" || return 1
@@ -56,23 +100,34 @@ is_valid_system_info() {
   saved_platform=$(extract_field platform "$file")
 
   [ "$saved_os" = "$expected_os" ] &&
-  [ -n "$saved_architecture" ] &&
+  [ "$saved_architecture" = "$expected_architecture" ] &&
+  [ "$saved_os_version" = "$expected_os_version" ] &&
+  [ "$saved_execution_environment" = "$expected_execution_environment" ] &&
   [ -n "$saved_os_version" ] &&
   [ -n "$saved_execution_environment" ] &&
   [ "$saved_platform" = "$saved_os-$saved_architecture" ] || return 1
 
   case "$saved_platform" in
-    macos-x86_64|macos-arm64|linux-x86_64|linux-arm64|windows-x86_64|windows-arm64) return 0 ;;
+    macos-x86_64|macos-arm64|linux-x86_64|linux-arm64) return 0 ;;
     *) return 1 ;;
   esac
 }
 
-current_os=$(get_current_os) || {
-  printf '%s\\n' 'Unable to identify a supported operating system.' >&2
+current_os=$(get_current_os 2>&1) || {
+  case "$current_os" in
+    POSIX\ setup*) printf '%s\n' "$current_os" ;;
+    *) printf '%s\n' 'Unable to identify a supported operating system.' ;;
+  esac
   exit 2
 }
+current_architecture=$(get_current_architecture) || {
+  printf '%s\n' 'Unable to identify a supported system architecture.' >&2
+  exit 2
+}
+current_os_version=$(get_current_os_version "$current_os")
+current_execution_environment=$(get_current_execution_environment "$current_os")
 
-if is_valid_system_info "$SYSTEM_INFO_PATH" "$current_os"; then
+if is_valid_system_info "$SYSTEM_INFO_PATH" "$current_os" "$current_architecture" "$current_os_version" "$current_execution_environment"; then
   os=$saved_os
   architecture=$saved_architecture
   os_version=$saved_os_version
@@ -150,7 +205,7 @@ case "$PROJECT_REGISTRATION_RESULT" in
     ;;
 esac
 
-printf 'Preparing a home for my minds...\n'
+printf "Let's get QuantVex ready...\n"
 
 printf '✓ System identified\n'
 printf '✓ Project registered\n'

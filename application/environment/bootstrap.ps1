@@ -1,4 +1,4 @@
-# QuantVex environment bootstrap for native Windows.
+﻿# QuantVex environment bootstrap for native Windows.
 $ErrorActionPreference = 'Stop'
 # Windows PowerShell 5.1 may otherwise negotiate an older TLS protocol.
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -28,7 +28,7 @@ $manifestPath = Join-Path $envRoot 'manifests\bootstrap_manifest.json'
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw "Environment manifest is missing: $manifestPath" }
 $m = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 $registrationPath = Join-Path $root 'data\registration\registration.json'
-if (-not (Test-Path -LiteralPath $registrationPath -PathType Leaf)) { throw 'Project registration is missing. Run quantvex awaken again.' }
+if (-not (Test-Path -LiteralPath $registrationPath -PathType Leaf)) { throw 'Project registration is missing after the setup registration stage.' }
 $registration = Get-Content -LiteralPath $registrationPath -Raw | ConvertFrom-Json -ErrorAction Stop
 $projectId = [string]$registration.project_id
 $parsedProjectId = [Guid]::Empty
