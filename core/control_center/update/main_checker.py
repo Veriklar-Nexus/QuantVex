@@ -45,11 +45,11 @@ def _local_revision(project_root: Path) -> tuple[str, bool]:
             capture_output=True, text=True, timeout=8, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise MainCheckError("Could not read the developer checkout's installed Git revision.") from exc
+        raise MainCheckError("Could not read the installed Git revision.") from exc
     revision = head.stdout.strip().lower()
     if head.returncode != 0 or not _SHA_PATTERN.fullmatch(revision):
         raise MainCheckError(
-            "Main checking requires a Git developer checkout so the installed commit can be identified."
+            "Main checking requires a Git checkout so the installed commit can be identified."
         )
 
     try:
@@ -58,9 +58,9 @@ def _local_revision(project_root: Path) -> tuple[str, bool]:
             capture_output=True, text=True, timeout=8, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise MainCheckError("Could not inspect the developer checkout's local changes.") from exc
+        raise MainCheckError("Could not inspect the installed checkout's local changes.") from exc
     if status.returncode != 0:
-        raise MainCheckError("Could not inspect the developer checkout's local changes.")
+        raise MainCheckError("Could not inspect the installed checkout's local changes.")
     return revision, bool(status.stdout.strip())
 
 

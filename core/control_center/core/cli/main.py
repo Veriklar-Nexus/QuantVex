@@ -491,11 +491,7 @@ def _clear_update_selection() -> None:
 
 
 def _check_main_updates() -> int:
-    """Compare the installed developer checkout with the official Main commit."""
-    if not (ROOT / "dev").is_dir():
-        print("Main update checks are available only in developer installations (dev/ directory required).")
-        return 2
-
+    """Compare the installed Git checkout with the official Main commit."""
     try:
         from core.control_center.update.main_checker import MainCheckError
         from core.control_center.update.orchestrator import check_for_main_updates
@@ -548,7 +544,7 @@ def _select_update_channel() -> str | None:
     """Ask for a channel on every bare update invocation."""
     print("Choose an update channel:")
     print("  1. Release  - Official published releases")
-    print("  2. Main     - Latest commit (Recommended for developers only)")
+    print("  2. Main     - Latest commit from the public Main branch")
     print("  Press Esc to Exit")
     print("Select channel [1/2]: ", end="", flush=True)
     try:
@@ -645,9 +641,6 @@ def handle_update(command_args: list[str]) -> int:
     if channel == "invalid":
         return 2
     if channel == "main":
-        if not (ROOT / "dev").is_dir():
-            print("Main updates are available only in developer installations (dev/ directory required).")
-            return 2
         return _check_main_updates()
     return _check_release_updates()
 

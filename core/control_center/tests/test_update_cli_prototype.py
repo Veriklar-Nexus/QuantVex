@@ -30,7 +30,7 @@ class UpdateCLITests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Choose an update channel:", output)
         self.assertIn("  1. Release  - Official published releases", output)
-        self.assertIn("  2. Main     - Latest commit (Recommended for developers only)", output)
+        self.assertIn("  2. Main     - Latest commit from the public Main branch", output)
         self.assertIn("  Press Esc to Exit", output)
         self.assertIn("Select channel [1/2]:", output)
         self.assertNotIn("--release", output)
@@ -41,16 +41,18 @@ class UpdateCLITests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Update cancelled.", output)
 
-    def test_main_selection_requires_developer_directory(self):
-        with tempfile.TemporaryDirectory() as temp, patch.object(cli, "ROOT", Path(temp)):
+    def test_main_selection_does_not_require_dev_directory(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(cli, "ROOT", Path(temp)), patch.object(
+            cli, "_check_main_updates", return_value=0
+        ) as check:
             code, output = self.run_update([], choice="2")
-        self.assertEqual(code, 2)
-        self.assertIn("dev/ directory required", output)
+        self.assertEqual(code, 0)
+        self.assertNotIn("dev/", output)
+        check.assert_called_once_with()
 
     def test_main_selection_dispatches_to_main_checker(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            (root / "dev").mkdir()
             with patch.object(cli, "ROOT", root), patch.object(
                 cli, "_check_main_updates", return_value=0
             ) as check:
@@ -70,7 +72,6 @@ class UpdateCLITests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            (root / "dev").mkdir()
             with patch.object(cli, "ROOT", root), patch(
                 "core.control_center.update.orchestrator.check_for_main_updates",
                 return_value=SimpleNamespace(main=result),
@@ -92,7 +93,6 @@ class UpdateCLITests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            (root / "dev").mkdir()
             with patch.object(cli, "ROOT", root), patch(
                 "core.control_center.update.orchestrator.check_for_main_updates",
                 return_value=SimpleNamespace(main=result),
@@ -164,7 +164,6 @@ class UpdateCLITests(unittest.TestCase):
         with patch.object(cli, "_read_update_selection_key", side_effect=["\r", "2"]):
             with tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
-                (root / "dev").mkdir()
                 with patch.object(cli, "ROOT", root), patch.object(
                     cli, "_check_main_updates", return_value=0
                 ) as check:
