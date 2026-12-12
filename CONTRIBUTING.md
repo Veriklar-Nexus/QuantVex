@@ -125,11 +125,13 @@ Some project information, discussions and materials may be shared only for a spe
 
 If you are unsure whether something can be shared or changed, ask before proceeding.
 
-## 9. Licensing and contribution terms
+## 9. License and contributions
 
-QuantVex's public license and contribution terms have not yet been finalized. Repository visibility or access does not, by itself, grant permission to use, copy, modify, redistribute or commercialise project materials.
+QuantVex is licensed under the [Apache License, Version 2.0](LICENSE).
 
-Before work begins, the scope of the contribution and any applicable usage, recognition or shared-benefit arrangements must be discussed and agreed. Do not assume that a contribution is automatically accepted for public distribution or that it grants ownership or licensing rights.
+By intentionally submitting a contribution for inclusion in QuantVex, you agree that the contribution is provided under the terms of Apache License 2.0, unless a separate written agreement with the project owner states otherwise. The license does not transfer your copyright ownership.
+
+Please contribute only work that you have the right to submit. If a contribution includes third-party code or other material, identify its source and applicable license before submitting it.
 
 ## 10. Security concerns
 

@@ -44,6 +44,7 @@ qv_native_doctor() {
   check_file "$SETUP_ORCHESTRATOR" 'System setup orchestrator'
   check_file "$ROOT/core/control_center/system/setup/system_detection/system_detection.sh" 'System detection module'
   check_file "$ROOT/core/control_center/system/setup/project_detection/project_registration.sh" 'Project registration module'
+  check_file "$ROOT/core/control_center/system/setup/project_detection/cli_registration.sh" 'CLI registration module'
   check_file "$ROOT/core/control_center/system/validation/validators.sh" 'System validation module'
   check_file "$ENV_ROOT/validation/tools/executable_version.sh" 'Executable version validator'
   check_file "$ENV_ROOT/validation/python/python_runtime.sh" 'Python runtime validator'

@@ -42,6 +42,7 @@ function Write-QVNativeDoctor {
         @{ Path = (Join-Path $root 'core\control_center\system\setup\setup.ps1'); Label = 'System setup orchestrator' },
         @{ Path = (Join-Path $root 'core\control_center\system\setup\system_detection\system_detection.psm1'); Label = 'System detection module' },
         @{ Path = (Join-Path $root 'core\control_center\system\setup\project_detection\project_registration.psm1'); Label = 'Project registration module' },
+        @{ Path = (Join-Path $root 'core\control_center\system\setup\project_detection\cli_registration.psm1'); Label = 'CLI registration module' },
         @{ Path = (Join-Path $root 'core\control_center\system\validation\validators.psm1'); Label = 'System validation module' },
         @{ Path = (Join-Path $envRoot 'validation\tools\executable_version.psm1'); Label = 'Executable version validator' },
         @{ Path = (Join-Path $envRoot 'validation\python\python_runtime.psm1'); Label = 'Python runtime validator' },
@@ -115,8 +116,13 @@ if ($commandName -in @('help', '--help', '-h')) {
 }
 
 if ($commandName -eq 'setup') {
-    # Doctor's basic environment checks run first. A verified consecutive run
-    # returns immediately without invoking any preparation or repair stage.
+    # Refresh host, project and user-level CLI registration on every Setup run.
+    # A healthy runtime can then return without repeating bootstrap work.
+    $setupOrchestrator = Join-Path $root 'core\control_center\system\setup\setup.ps1'
+    if (-not (Test-Path -LiteralPath $setupOrchestrator -PathType Leaf)) { throw 'QuantVex setup orchestrator is missing.' }
+    & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $setupOrchestrator
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
     if ((Test-Path -LiteralPath $python -PathType Leaf) -and
         (Test-Path -LiteralPath $cli -PathType Leaf)) {
         try {
@@ -127,10 +133,6 @@ if ($commandName -eq 'setup') {
         }
     }
 
-    $setupOrchestrator = Join-Path $root 'core\control_center\system\setup\setup.ps1'
-    if (-not (Test-Path -LiteralPath $setupOrchestrator -PathType Leaf)) { throw 'QuantVex setup orchestrator is missing.' }
-    & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $setupOrchestrator
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     if (-not (Test-Path -LiteralPath $bootstrap -PathType Leaf)) { throw 'QuantVex bootstrap is missing.' }
     & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $bootstrap
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

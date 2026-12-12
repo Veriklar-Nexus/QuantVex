@@ -135,8 +135,22 @@ if (-not (Test-QVProjectRegistration -Path $registrationPath -ProjectRoot $proje
     throw 'Project registration failed its read-only validation.'
 }
 
+$cliRegistrationModulePath = Join-Path $PSScriptRoot 'project_detection\cli_registration.psm1'
+if (-not (Test-Path -LiteralPath $cliRegistrationModulePath -PathType Leaf)) {
+    throw 'QuantVex CLI registration module is missing.'
+}
+Import-Module $cliRegistrationModulePath -Force
+$cliRegistration = Register-QVCLI -Context @{
+    project_root = $projectRoot
+    registration_path = (Join-Path $registrationDirectory 'cli_registration.json')
+}
+if ($cliRegistration.status -ne 'success') {
+    throw ("QuantVex CLI command registration failed: " + ($cliRegistration.errors -join '; '))
+}
+
 Write-Host "Let's get QuantVex ready..." -ForegroundColor Cyan
 $check = [string][char]0x2713
 Write-Host ("$check System identified") -ForegroundColor Green
 Write-Host ("$check Project registered") -ForegroundColor Green
+Write-Host ("$check CLI command registered") -ForegroundColor Green
 exit 0

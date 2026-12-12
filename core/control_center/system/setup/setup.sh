@@ -174,6 +174,16 @@ if ! qv_validate_project_registration "$REGISTRATION_DIR/registration.json" "$PR
   exit 3
 fi
 
+CLI_REGISTRATION_MODULE="$SCRIPT_DIR/project_detection/cli_registration.sh"
+[ -f "$CLI_REGISTRATION_MODULE" ] || {
+  printf '%s\n' '[ERROR] QuantVex CLI registration module is missing.' >&2
+  exit 3
+}
+. "$CLI_REGISTRATION_MODULE"
+if ! qv_register_cli "$PROJECT_ROOT" "$REGISTRATION_DIR/cli_registration.json"; then
+  printf '%s\n' 'The project is registered, but the bare CLI command needs a writable directory already present in PATH.' >&2
+fi
+
 printf "Let's get QuantVex ready...\n"
 
 printf '✓ System identified\n'

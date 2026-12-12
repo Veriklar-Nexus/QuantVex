@@ -1,6 +1,5 @@
 #!/bin/sh
-# QuantVex POSIX project-root entry point.
-# Usage from the project root: ./quantvex <command>
+# Internal POSIX project-root entry point.
 set -eu
 ROOT=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 LAUNCHER="$ROOT/core/launcher/posix/quantvex"
