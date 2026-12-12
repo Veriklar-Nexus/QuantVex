@@ -1,4 +1,4 @@
-﻿# QuantVex
+# QuantVex
 
 **A new approach to AI-assisted work is taking shape.**
 
@@ -83,7 +83,7 @@ The repository provides native Windows and POSIX launchers. The bootstrap downlo
 - **Getting the source:** Downloading the repository archive does not require Git. Git is needed only if you choose to clone the repository or use Git-based workflows.
 - Keep the project in a directory where your user account has permission to read and write files.
 
-The bootstrap keeps runtime, dependency, cache and temporary data inside `application/environment/`. Do not place API credentials or other secrets in source files, examples or public issue reports.
+The bootstrap keeps managed runtimes, dependencies, caches and temporary data inside `essentials/runtime/`. Do not place API credentials or other secrets in source files, examples or public issue reports.
 
 1. Download or clone the repository.
 2. Keep the project in the directory where you want it installed.
@@ -125,7 +125,8 @@ Only implemented commands are listed here. Interactive runtime, diagnostics, rep
 ## Repository overview
 
 ```text
-application/    Application, environment runtime, native launchers and control center
+core/           Control Center, application source and native launchers
+essentials/     Managed runtime, dependencies, tools and environment state
 data/           Persistent installation and user-owned data
 dev/            Developer documentation and versioning tools
 quantvex        Root POSIX launcher

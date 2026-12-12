@@ -1,0 +1,179 @@
+#!/bin/sh
+# Portable POSIX entry point.
+# Command validation and readiness checks are barriers; only setup may prepare or repair.
+set -eu
+SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
+ROOT=$(CDPATH= cd -P "$SCRIPT_DIR/../../.." && pwd)
+ENV_ROOT="$ROOT/essentials/runtime"
+BOOTSTRAP="$ENV_ROOT/bootstrap.sh"
+CLI="$ROOT/core/control_center/core/cli/main.py"
+PYTHON="$ENV_ROOT/environment/.venv/bin/python"
+STATE="$ENV_ROOT/state/environment.json"
+SETUP_ORCHESTRATOR="$ROOT/core/control_center/system/setup/setup.sh"
+COMMAND=${1:-help}
+
+# Developer-only maintenance command. When its developer utility is absent,
+# let normal command validation report it as an unknown command.
+if [ "$COMMAND" = reset_setup ] && [ -d "$ROOT/dev/cli" ] && [ -f "$ROOT/dev/cli/reset_setup.sh" ]; then
+  shift
+  exec sh "$ROOT/dev/cli/reset_setup.sh" "$@"
+fi
+
+qv_unknown_command() {
+  printf '%s\n' "Oops! I couldn't recognize that command." "What you can do: Run 'quantvex help' to explore the available commands."
+}
+qv_not_ready() {
+  printf '%s\n' "Sorry! QuantVex isn't set up yet." "What you can do: Run 'quantvex setup' to get it ready, then try again."
+}
+qv_native_doctor() {
+  # Pre-Setup mode: inspect only prerequisites required to execute Setup.
+  # Setup-created registration, host identity, runtime, and state are not prerequisites.
+  issues=""
+  add_issue() {
+    issues="${issues}  - $1
+"
+  }
+  check_file() {
+    required_file=$1
+    label=$2
+    if [ ! -f "$required_file" ]; then
+      add_issue "$label is missing."
+    fi
+  }
+
+  check_file "$SETUP_ORCHESTRATOR" 'System setup orchestrator'
+  check_file "$ROOT/core/control_center/system/setup/system_detection/system_detection.sh" 'System detection module'
+  check_file "$ROOT/core/control_center/system/setup/project_detection/project_registration.sh" 'Project registration module'
+  check_file "$ROOT/core/control_center/system/validation/validators.sh" 'System validation module'
+  check_file "$ENV_ROOT/validation/tools/executable_version.sh" 'Executable version validator'
+  check_file "$ENV_ROOT/validation/python/python_runtime.sh" 'Python runtime validator'
+  check_file "$ENV_ROOT/validation/python/virtual_environment.sh" 'Virtual environment validator'
+  check_file "$ENV_ROOT/validation/environment/environment_state.sh" 'Environment state validator'
+  check_file "$ENV_ROOT/validation/environment/dependency_sync.sh" 'Dependency synchronization validator'
+  check_file "$BOOTSTRAP" 'Environment bootstrap'
+  check_file "$ROOT/core/control_center/app/version.json" 'Product version metadata'
+
+  case "$(uname -s)" in
+    Darwin) current_os=macos ;;
+    Linux) current_os=linux ;;
+    *)
+      add_issue 'This operating system is not supported by the POSIX Setup launcher.'
+      current_os=unsupported
+      ;;
+  esac
+  machine=$(uname -m 2>/dev/null || true)
+  case "$machine" in
+    x86_64|amd64|x64) current_arch=x86_64 ;;
+    aarch64|arm64) current_arch=arm64 ;;
+    *)
+      add_issue "This system architecture is not supported: $machine."
+      current_arch=unsupported
+      ;;
+  esac
+
+  MANIFEST="$ENV_ROOT/manifests/bootstrap_manifest.json"
+  PY_VERSION=""
+  UV_VERSION=""
+  if [ -f "$MANIFEST" ]; then
+    PY_VERSION=$(sed -n 's/.*"python_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$MANIFEST" | head -n 1)
+    UV_VERSION=$(sed -n 's/.*"uv_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$MANIFEST" | head -n 1)
+  fi
+  if [ -z "$PY_VERSION" ] || [ -z "$UV_VERSION" ]; then
+    add_issue 'Pinned environment manifest is missing or invalid.'
+  else
+    platform_key="$current_os-$current_arch"
+    if ! grep -Fq "\"$platform_key\"" "$MANIFEST" ||
+       ! grep -A 8 -F "\"$platform_key\"" "$MANIFEST" | grep -q '"url"' ||
+       ! grep -A 8 -F "\"$platform_key\"" "$MANIFEST" | grep -q '"sha256"' ||
+       ! grep -A 8 -F "\"$platform_key\"" "$MANIFEST" | grep -q '"archive"' ||
+       ! grep -A 8 -F "\"$platform_key\"" "$MANIFEST" | grep -q '"executable"'; then
+      add_issue "Pinned uv runtime is unavailable or incomplete for $platform_key."
+    fi
+  fi
+
+  LOCK="$ENV_ROOT/manifests/application-requirements.lock"
+  if [ ! -s "$LOCK" ]; then
+    add_issue 'Dependency lockfile is missing or empty.'
+  fi
+
+  for command_name in curl tar sed grep uname awk head date cat find cp chmod mv mkdir rm stat wc cut sleep kill printenv; do
+    if ! command -v "$command_name" >/dev/null 2>&1; then
+      add_issue "Required system command is unavailable: $command_name."
+    fi
+  done
+  if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
+    add_issue 'A SHA-256 verification command (sha256sum or shasum) is unavailable.'
+  fi
+
+  if [ -z "$issues" ]; then
+    printf '%s\n' "Doctor didn't find any errors so far."
+    printf '%s\n' "What you can do: Run 'quantvex setup' to get it ready."
+    return 0
+  fi
+  printf '%s' "$issues"
+  printf '\n%s\n' "What you can do: Fix the reported prerequisite issue(s), then run 'quantvex setup'."
+  return 2
+}
+case "$COMMAND" in
+  help|--help|-h|version|setup|status|start|doctor|update) ;;
+  *) qv_unknown_command >&2; exit 2 ;;
+esac
+
+if [ "$COMMAND" = help ] || [ "$COMMAND" = --help ] || [ "$COMMAND" = -h ]; then
+  cat <<'QV_HELP'
+QuantVex - Local-first Multi-Agent AI Platform
+Welcome! I'm QuantVex. I'll help you get started.
+
+Getting Started:
+  Run 'quantvex setup' to prepare your environment.
+
+Available Commands:
+  quantvex help       Show available commands and usage.
+  quantvex version    Show the installed QuantVex version.
+  quantvex setup      Prepare or repair the project environment.
+  quantvex start      Start QuantVex.
+  quantvex doctor     Diagnose Setup readiness and issues.
+  quantvex update     Choose Stable or Main and check for updates.
+QV_HELP
+  exit 0
+fi
+
+if [ "$COMMAND" = setup ]; then
+  [ -f "$SETUP_ORCHESTRATOR" ] || { echo 'QuantVex setup orchestrator is missing.' >&2; exit 2; }
+  sh "$SETUP_ORCHESTRATOR"
+  [ -f "$BOOTSTRAP" ] || { echo 'QuantVex bootstrap is missing.' >&2; exit 2; }
+  sh "$BOOTSTRAP"
+  [ -x "$PYTHON" ] || { echo 'Project virtual environment Python was not created.' >&2; exit 2; }
+  [ -f "$CLI" ] || { echo 'QuantVex Python CLI is missing.' >&2; exit 2; }
+  exec "$PYTHON" -B "$CLI" setup
+fi
+
+if [ ! -f "$STATE" ] && [ "$COMMAND" != doctor ]; then
+  qv_not_ready
+  exit 2
+fi
+
+PYTHON_OK=0
+if [ -x "$PYTHON" ] && [ -f "$CLI" ] && "$PYTHON" -B -c 'import sys' >/dev/null 2>&1; then
+  PYTHON_OK=1
+fi
+
+if [ "$COMMAND" = doctor ] && [ ! -f "$STATE" ]; then
+  qv_native_doctor
+  exit $?
+fi
+if [ "$COMMAND" = doctor ] && [ -f "$STATE" ] && [ "$PYTHON_OK" -ne 1 ]; then
+  printf '%s\n' '✗ Setup' '  - The prepared project environment is unavailable or incomplete.' '' "What you can do: Run 'quantvex setup' to repair the project environment."
+  exit 2
+fi
+if [ "$PYTHON_OK" -ne 1 ]; then
+  if [ "$COMMAND" = start ]; then
+    printf '%s\n' 'QuantVex needs attention before it can start.' "What you can do: Run 'quantvex doctor' to diagnose the issue."
+  else
+    printf '%s\n' "QuantVex's project environment is unavailable." "What you can do: Run 'quantvex doctor' to diagnose the issue."
+  fi
+  exit 2
+fi
+
+shift
+exec "$PYTHON" -B "$CLI" "$COMMAND" "$@"

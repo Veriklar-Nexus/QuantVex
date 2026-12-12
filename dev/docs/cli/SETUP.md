@@ -56,8 +56,8 @@ The order is intentional: system identity and project registration are establish
 ## 3. Stage A — Native launcher
 
 **Entry points**
-- Windows: `application/launcher/windows/quantvex.ps1`
-- POSIX: `application/launcher/posix/quantvex`
+- Windows: `core/launcher/windows/quantvex.ps1`
+- POSIX: `core/launcher/posix/quantvex`
 
 Responsibilities:
 1. Resolve the project root relative to the launcher, not the current working directory.
@@ -76,11 +76,11 @@ The POSIX launcher currently runs its Setup stages directly and does not have th
 ## 4. Stage B — System identification and project registration
 
 **Implementation**
-- Windows: `application/control_center/system/setup/setup.ps1`
-- POSIX: `application/control_center/system/setup/setup.sh`
+- Windows: `core/control_center/system/setup/setup.ps1`
+- POSIX: `core/control_center/system/setup/setup.sh`
 - Shared read-only validators:
-  - `application/control_center/system/validation/validators.psm1`
-  - `application/control_center/system/validation/validators.sh`
+  - `core/control_center/system/validation/validators.psm1`
+  - `core/control_center/system/validation/validators.sh`
 
 Call order:
 
@@ -109,18 +109,18 @@ The validators do not create or repair records. The Setup orchestrator owns thos
 ## 5. Stage C — Managed runtime and environment bootstrap
 
 **Implementation**
-- Windows: `application/environment/bootstrap.ps1`
-- POSIX: `application/environment/bootstrap.sh`
+- Windows: `essentials/runtime/bootstrap.ps1`
+- POSIX: `essentials/runtime/bootstrap.sh`
 - Environment validators:
-  - `application/environment/validation/validators.psm1`
-  - `application/environment/validation/validators.sh`
+  - `essentials/runtime/validation/validators.psm1`
+  - `essentials/runtime/validation/validators.sh`
 - Shared system validators are also loaded where needed.
 
 Current logical order:
 
 ### 5.1 Load and validate setup inputs
 1. Load environment and system validation functions.
-2. Read `application/environment/manifests/bootstrap_manifest.json`.
+2. Read `essentials/runtime/manifests/bootstrap_manifest.json`.
 3. Read and validate project registration.
 4. Read saved system identification.
 5. Validate that the saved host identity matches the current host.
@@ -128,7 +128,7 @@ Current logical order:
 7. Resolve the dependency lockfile from the manifest.
 
 ### 5.2 Prepare project-local storage
-Create/use managed paths under `application/environment/` for:
+Create/use managed paths under `essentials/runtime/` for:
 - uv tools
 - managed Python runtime
 - downloads
@@ -173,11 +173,11 @@ Set uv, XDG, and temporary-directory environment variables so setup activity sta
 4. Treat dry-run or sync errors as Setup failures.
 
 ### 5.7 Persist verification state
-After successful runtime and dependency preparation, write `application/environment/state/environment.json` with project identity, project root, platform, product/runtime versions, lockfile identity and verification timestamp. Write through a temporary file and replace the state file.
+After successful runtime and dependency preparation, write `essentials/runtime/state/environment.json` with project identity, project root, platform, product/runtime versions, lockfile identity and verification timestamp. Write through a temporary file and replace the state file.
 
 ## 6. Stage D — Final Python CLI verification
 
-**Implementation:** `application/control_center/core/cli/main.py`
+**Implementation:** `core/control_center/core/cli/main.py`
 
 The native launcher invokes the Python CLI's `setup` command after bootstrap. `run_setup()` calls `check_session_environment()`, which performs read-only validation before reporting Setup completion.
 
@@ -191,7 +191,7 @@ The readiness gate currently validates, in broad terms:
 7. Active Python interpreter / venv identity and managed Python base path.
 8. Installed dependency consistency through `uv pip check`.
 
-The Python validator functions live in `application/control_center/validation/validators.py`. They are read-only and return validation results; callers own decisions and user-facing messages.
+The Python validator functions live in `core/control_center/validation/validators.py`. They are read-only and return validation results; callers own decisions and user-facing messages.
 
 ## 7. Validator ownership and call discipline
 

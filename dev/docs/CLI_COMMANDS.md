@@ -1,6 +1,6 @@
 # QuantVex CLI Command List
 
-> Source of truth for CLI command planning and implementation status. Fully implemented commands marked **Done** and explicitly scoped interaction prototypes marked **Prototype** may appear in help. Prototype entries must clearly state that they do not perform the underlying operation.
+> Source of truth for CLI command planning and implementation status. Only product commands marked **Done** and explicitly scoped interaction prototypes marked **Prototype** may appear in help. Developer utilities are tracked separately and never become product commands.
 
 ## 1. General
 - [x] `quantvex help` — **Done**
@@ -9,7 +9,7 @@
 
 ## 2. Environment & Setup
 - [x] `quantvex setup` — **Done** (environment preparation)
-- [x] `quantvex reset_setup` — **Done** (internal maintenance command; intentionally omitted from public help)
+- [x] `quantvex reset_setup` — **Done** (hidden developer-only local setup reset command routed by the native launcher; not advertised in public help)
 - [ ] `quantvex status` — Deferred; necessity and responsibilities are under discussion. Keep out of public help until a final decision is made.
 - [ ] `quantvex repair` — Planned
 
@@ -64,7 +64,7 @@
 - [x] quantvex -h
 - [x] quantvex version
 - [x] quantvex setup
-- [x] quantvex reset_setup
+- [x] Hidden developer reset command (`quantvex reset_setup`; omitted from public help)
 
 ### Update workflow status
 - Stable version discovery: implemented.

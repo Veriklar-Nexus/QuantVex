@@ -11,7 +11,7 @@
 
 # POSIX scripts
 *.sh text eol=lf
-application/launcher/posix/quantvex text eol=lf
+core/launcher/posix/quantvex text eol=lf
 
 # Source code and configuration
 *.py text eol=lf

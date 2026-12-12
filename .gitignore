@@ -4,24 +4,24 @@
 /.agents/
 /.zed/
 
-# Private project planning and working documents.
-/QuantVex_Development.md
-/QuantVex_Vision.md
+# Local development workspace and owner-only project resources.
+# This directory is intentionally excluded from the public repository.
+/dev/
 
-# (No local setup utilities are excluded; CLI-invoked scripts are shipped with the application.)
-# Project-local runtime: recreated by "quantvex awaken".
-/application/environment/.venv/
-/application/environment/packages/
-/application/environment/python/*
-!/application/environment/python/.gitignore
-/application/environment/tools/
-/application/environment/temp/
-/application/environment/xdg/
-/application/environment/state/
+# User-owned data. Never include local databases, preferences, models,
+# generated outputs, or user-installed tools/packages in the public repository.
+/data/
 
-# Local development version history is machine-local and regenerated from Git.
-/dev/versioning/version_history.json
-/dev/versioning/*.json.tmp
+# QuantVex-managed environment currently generated under essentials/runtime.
+# Keep bootstrap scripts and pinned manifests tracked; ignore installed artifacts.
+/essentials/runtime/environment/.venv/
+/essentials/runtime/packages/
+/essentials/runtime/python/*
+!/essentials/runtime/python/.gitignore
+/essentials/runtime/tools/
+/essentials/runtime/temp/
+/essentials/runtime/xdg/
+/essentials/runtime/state/
 
 # Python bytecode and test/tool caches.
 __pycache__/
@@ -48,14 +48,6 @@ htmlcov/
 build/
 dist/
 *.egg-info/
-
-# User-local setup diagnostics and machine-specific registration data.
-# Logs may contain host paths and error details; setup recreates them.
-/data/logs/
-
-# Registration and detected system details are generated locally.
-/data/registration/registration.json
-/data/registration/system_info.json
 
 # Local environment variables and credentials.
 .env

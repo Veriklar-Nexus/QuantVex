@@ -3,9 +3,9 @@
 # Usage from the project root: ./quantvex <command>
 set -eu
 ROOT=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
-LAUNCHER="$ROOT/application/launcher/posix/quantvex"
+LAUNCHER="$ROOT/core/launcher/posix/quantvex"
 if [ ! -f "$LAUNCHER" ]; then
-  printf '%s\n' 'QuantVex POSIX launcher is missing: application/launcher/posix/quantvex' >&2
+  printf '%s\n' 'QuantVex POSIX launcher is missing: core/launcher/posix/quantvex' >&2
   exit 2
 fi
 exec sh "$LAUNCHER" "$@"

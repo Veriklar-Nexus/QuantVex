@@ -19,10 +19,10 @@ Internal validators remain implementation details. They must not appear as a suc
 
 ## 3. Entry points and platform routing
 
-- Windows native entry: `application/launcher/windows/quantvex.ps1`
-- POSIX native entry: `application/launcher/posix/quantvex`
-- Shared post-Setup diagnostics: `application/control_center/core/cli/main.py::show_doctor()`
-- Shared reusable validation: `application/control_center/validation/validators.py`
+- Windows native entry: `core/launcher/windows/quantvex.ps1`
+- POSIX native entry: `core/launcher/posix/quantvex`
+- Shared post-Setup diagnostics: `core/control_center/core/cli/main.py::show_doctor()`
+- Shared reusable validation: `core/control_center/validation/validators.py`
 
 The native launcher selects the diagnostic path using the environment-state record as the Setup-completion boundary:
 

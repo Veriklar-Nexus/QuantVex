@@ -1,6 +1,6 @@
 # QuantVex Update CLI
 
-**Status:** Read-only Stable release discovery, Main commit comparison, and package download/verification (Child 2) are implemented. Backup, installation, and post-update verification are not implemented. The version checks never download, back up, install, or change files.
+**Status:** The public Update CLI currently performs channel selection and read-only version/revision discovery only. Final Release discovery and Main commit comparison are implemented. Download managers exist as separate components but are deliberately bypassed by the CLI until the later update stages are approved. Backup, release installation, and post-update verification remain future stages.
 
 ## 1. Purpose and ownership
 
@@ -22,8 +22,8 @@ quantvex update
 
 | Child | Responsibility | Current status |
 |---|---|---|
-| 1. Release Checker | Discover the latest eligible official stable release, compare versions, and return uploaded asset metadata. | Implemented |
-| 2. Download Manager | Select the current platform package, download it into project-local temporary storage, and verify its digest, archive structure, and package manifest. | Implemented |
+| 1. Release Checker | Discover the latest eligible official final Release, compare versions, and return uploaded asset metadata. | Implemented |
+| 2. Download Manager | Select the current platform package, download it into project-local temporary storage, and verify its digest, archive structure, and package manifest. | Implemented component; bypassed by current CLI |
 | 3. Backup Manager | Create and verify a pre-update backup under data/backup/. | Placeholder |
 | 4. Update Installer | Apply only the release-controlled files authorized by the update manifest. | Placeholder |
 | 5. Post-Update Verifier | Verify the installed release and application readiness after installation. | Placeholder |
@@ -34,9 +34,9 @@ The Backup Manager is Child 3. It is not the parent orchestrator. The orchestrat
 
 | Command | Behavior | Status |
 |---|---|---|
-| quantvex update | Prompt for Stable or Main on every invocation, clear the menu, then run the selected channel check. | Implemented |
+| quantvex update | Prompt for Release or Main on every invocation, clear the menu, then run the selected channel check. | Implemented |
 
-The only public update command is `quantvex update`. It always presents the channel menu. There are no `--check`, `--stable`, or `--main` flags. Cancel or invalid input makes no changes. Stable runs the read-only GitHub Releases checker. Main compares the installed Git HEAD with the exact SHA returned by GitHub's main-branch commit API; it also reports whether the working tree has local changes. Main is available only when dev/ exists. No channel is persisted, and no update is installed.
+The only public update command is `quantvex update`. It always presents the Release/Main channel menu. There are no `--check`, `--release`, or `--main` flags. Selecting a channel expresses the user's update intent; the CLI then identifies the installed version/revision and checks the corresponding official source for the latest version/revision. Release checks the latest official final Release (drafts and prereleases are excluded). Main compares the installed Git HEAD with the exact SHA returned by GitHub's main-branch commit API and reports local modifications; Main is available only when dev/ exists. If a newer version is found, the CLI presents a second prompt showing that version and allows the user to select it or press Esc. Selecting it does not download or install yet; those stages remain disabled. No channel is persisted.
 
 ## 4. Interactive command behavior
 
@@ -45,64 +45,66 @@ The terminal selection is intentionally simple and works through the native Wind
 ~~~text
 $ quantvex update
 Choose an update channel:
-  1. Stable  - Official approved releases
-  2. Main    - Latest developer commit (developer installation only)
-  0. Cancel
-Your choice [1/2/0]: 1
+  1. Release  - Official published releases
+  2. Main     - Latest commit (Recommended for developers only)
+  Press Esc to Exit
+Select channel [1/2]: 1
 
 [The temporary menu is cleared in an interactive terminal.]
-Great! QuantVex is already up to date.
+New Update Available.
+Would you like to update?
+  1) Update to 1.y.y
+     Press Esc to Exit
+Choose option: 1
 
-Or, when a newer release exists:
-A new QuantVex release is available.
-Installed version: 1.x.x
-Latest version:    1.y.y
-The update installation workflow is not implemented yet.
+Update installation is not available in this stage. Nothing was changed.
+
+Main selection presents the latest Main revision and offers the same version-selection
+prompt. Selecting a version does not start download or installation.
 ~~~
 
 Rules:
-- Every `quantvex update` invocation prompts for Stable, Main, or Cancel.
+- Every `quantvex update` invocation prompts for Release, Main, or Cancel.
 - No command-line channel selectors or separate check flags are supported.
 - Main is rejected unless the project contains dev/.
 - Main requires a Git checkout. It reads Git metadata only; it never fetches, pulls, checks out, or resets files.
-- If the Main SHA differs, the CLI reports the installed and remote commit IDs, message, and commit URL. Local modifications are separately reported and preserved.
+- If the Main SHA differs, the CLI reports the installed and remote commit IDs, latest commit message, and commit URL. Local modifications are separately reported; no update stage is started.
 - No active channel is persisted by the current check-only workflow. Channel persistence belongs after a future update has installed and passed verification.
 
 ## 5. Child 1 - Release Checker
 
 Entry points:
-- Windows: application/launcher/windows/quantvex.ps1
-- POSIX: application/launcher/posix/quantvex
-- Python CLI: application/control_center/core/cli/main.py
+- Windows: core/launcher/windows/quantvex.ps1
+- POSIX: core/launcher/posix/quantvex
+- Python CLI: core/control_center/core/cli/main.py
 
-Call order for the Stable selection:
+Call order for the Release selection:
 
 1. Native launcher recognizes `quantvex update` and starts the project-local Python CLI.
-2. The CLI displays the temporary Stable/Main/Cancel menu.
-3. After Stable is selected, the menu is cleared.
-4. Python CLI loads the installed version from application/control_center/app/version.json.
-5. update/orchestrator.py::check_for_updates() delegates to the Stable release checker.
-7. update/release_checker.py::check_latest_release() requests the official GitHub latest-release endpoint:
+2. The CLI displays the temporary Release/Main/Cancel menu.
+3. After Release is selected, the menu is cleared.
+4. Python CLI loads the installed version from core/control_center/app/version.json.
+5. core/control_center/update/release_checker.py::check_latest_release() requests the official GitHub latest-release endpoint:
    https://api.github.com/repos/Veriklar-Nexus/QuantVex/releases/latest
-8. Child 1 validates the release response, release eligibility, tag format, version, official release URL, and uploaded asset metadata.
-9. Child 1 compares the latest stable version with the installed version using semantic-version precedence.
-10. The orchestrator returns the result to the CLI, which prints the appropriate message.
+6. Child 1 validates the release response, release eligibility, tag format, version, official release URL, and uploaded asset metadata.
+7. Child 1 compares the latest final Release version with the installed version using semantic-version precedence.
+8. The result returns to the CLI, which reports the installed and latest versions and stops. Child 2 and later update stages are not invoked.
 
 ### Release selection policy
 
 - The source is the official Veriklar-Nexus/QuantVex GitHub repository.
 - The GitHub releases/latest endpoint is used; draft and prerelease releases are excluded.
-- The returned record is independently checked to ensure it is not marked draft or prerelease and its tag is a stable semantic version.
+- The returned record is independently checked to ensure it is not marked draft or prerelease and its tag is a final Release semantic version.
 - Uploaded asset names, official browser download URLs, sizes, and GitHub-provided digests are returned to the next child.
-- A GitHub 404 means no published stable release is currently available.
+- A GitHub 404 means no published final Release is currently available.
 - Network, rate-limit, malformed-response, invalid-tag, or unexpected-source errors are reported as check failures.
 - The check does not download assets, create directories, create backups, write update state, or modify installed files.
 
 ### Result behavior
 
 - Installed version is current: ✓ QuantVex is already up to date.
-- No published stable release: No approved stable QuantVex release is available yet.
-- Newer stable release found: show installed version, latest version, and official release details. Clearly state that installation is not implemented yet.
+- No published final Release: No approved final QuantVex Release is available yet.
+- Newer final Release found: show installed version, latest version, and official release details. Clearly state that installation is not implemented yet.
 - Readiness or source failure: report the failure and exit non-zero.
 
 ## 6. Main channel - Commit Checker
@@ -134,7 +136,7 @@ A release publishes one package per supported OS/architecture, using the exact a
 - macOS: QuantVex-<version>-macos-x86_64.tar.gz
 - macOS ARM64: QuantVex-<version>-macos-arm64.tar.gz
 
-The version segment is the stable version without the leading v. Child 2 selects exactly one asset matching the current platform. It does not guess, download every asset, or fall back to GitHub's automatically generated source archives. This is the required contract for future QuantVex release publishing; the repository currently has no published stable package asset, so a live package download cannot yet be exercised.
+The version segment is the final Release version without the leading v. Child 2 selects exactly one asset matching the current platform. It does not guess, download every asset, or fall back to GitHub's automatically generated source archives. This is the required contract for future QuantVex release publishing; the repository currently has no published final Release package asset, so a live package download cannot yet be exercised.
 
 ### Call order and behavior
 
@@ -143,7 +145,7 @@ The version segment is the stable version without the leading v. Child 2 selects
 3. Child 2 selects the exact expected asset name and requires the asset to be marked uploaded.
 4. Child 2 requires GitHub's release asset sha256:<64-hex> digest and a valid declared size.
 5. Child 2 validates the official GitHub release download URL.
-6. Child 2 creates a unique staging directory under application/environment/temp/update/.
+6. Child 2 creates a unique staging directory under essentials/runtime/temp/update/.
 7. Child 2 streams the package into that directory, enforcing the declared size and maximum download size.
 8. Child 2 checks the final HTTPS redirect host, downloaded byte count, and SHA-256 digest.
 9. Child 2 inspects the archive without extracting it. It rejects traversal/absolute paths, links, special files, duplicate or case-colliding paths, excessive entry counts, and missing root-level update_manifest.json.
@@ -153,7 +155,7 @@ The version segment is the stable version without the leading v. Child 2 selects
 
 ### Project-local staging and limits
 
-- Staging root: application/environment/temp/update/.
+- Staging root: essentials/runtime/temp/update/.
 - Downloaded files never use the system temporary directory.
 - Maximum compressed package size: 8 GiB.
 - Maximum declared expanded file inventory: 16 GiB.
@@ -174,7 +176,7 @@ Every release archive must contain exactly one root-level update_manifest.json. 
   "platform": "windows-x86_64",
   "files": [
     {
-      "path": "application/control_center/app/version.json",
+      "path": "core/control_center/app/version.json",
       "size": 123,
       "sha256": "<64 hexadecimal characters>"
     }
@@ -187,7 +189,7 @@ Rules enforced by Child 2:
 - Product, version, and platform must match the selected release package.
 - files must be a non-empty list of unique, case-insensitive-safe relative paths.
 - Every file entry must declare a non-negative size and a 64-character SHA-256 value.
-- application/control_center/app/version.json must be listed, readable, and identify the same QuantVex product version as the selected release.
+- core/control_center/app/version.json must be listed, readable, and identify the same QuantVex product version as the selected release.
 - Every listed file must exist in the archive with the declared size.
 - Every regular file in the archive, other than update_manifest.json, must be listed.
 - Reject paths that target data/, .git/, dev/, environment state, temporary files, XDG state, or package caches.
@@ -202,7 +204,7 @@ Child 2 verifies that the downloaded bytes match the SHA-256 digest supplied by 
 ## 7. Current module layout
 
 ~~~text
-application/control_center/update/
+core/control_center/update/
 ├── __init__.py
 ├── orchestrator.py
 ├── release_checker.py
@@ -233,6 +235,17 @@ When the remaining children are implemented, the parent workflow will run them i
 
 The orchestrator records the final outcome. If installation or post-update verification fails, the orchestrator must coordinate recovery from the verified backup before reporting failure. Recovery must never overwrite or delete user-owned data.
 
+### Stage and batch boundaries
+
+Stages are sequential gates: the next stage may begin only after the previous stage has completed and its result has passed validation. A stage may process its workload in multiple bounded batches; a batch is not a separate update transaction.
+
+- **Download stage:** stream the selected package in bounded byte chunks, verify the completed package, and do not extract it into the installation.
+- **Backup stage:** inventory and copy release-controlled files in bounded file batches, recording each file's size and SHA-256. Do not proceed until the complete backup is verified.
+- **Install stage:** apply only manifest-authorized files in bounded batches. Record progress after each batch so interruption can be recovered safely.
+- **Verification stage:** verify installed files and runtime/readiness checks in bounded groups. Finalize only after every required check passes.
+
+Each batch must be deterministic, auditable, and safe to retry. A failed batch stops the stage; it must not silently skip files or proceed to the next stage. The current CLI stops before the Download stage, so none of these update-processing batches run yet.
+
 ## 9. Update ownership boundaries
 
 ### Release-controlled content
@@ -247,7 +260,7 @@ At minimum, preserve:
 - data/ including registration, settings, credentials, profiles, databases, agent memory, generated outputs, backups, and update history.
 - .git/ and local development state.
 - dev/ and developer-owned tests/tools.
-- application/environment/state/, temporary/cache/XDG state, and other project-local generated state.
+- essentials/runtime/state/, temporary/cache/XDG state, and other project-local generated state.
 - Any other user-created or locally managed content.
 
 Data migrations must be separate, versioned, and non-destructive. Binary rollback must not roll back user-data migrations.
@@ -268,7 +281,7 @@ Data migrations must be separate, versioned, and non-destructive. Binary rollbac
 
 Implement and test one child at a time, updating this document as each child becomes functional:
 
-1. Release Checker — completed for read-only stable-release discovery.
+1. Release Checker — completed for read-only final Release discovery.
 2. Download Manager — completed for platform asset selection, project-local download, GitHub digest verification, archive safety, and manifest inventory validation.
 3. Backup Manager — next; create and verify the pre-update backup in data/backup/.
 4. Update Installer — safely apply manifest-authorized release files.

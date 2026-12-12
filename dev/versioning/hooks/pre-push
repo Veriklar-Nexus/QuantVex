@@ -1,10 +1,10 @@
 #!/bin/sh
 # QuantVex versioning hook: record commits included in each push attempt.
 # Git runs non-bare repository hooks from the working-tree root.
-if [ -x "application/environment/.venv/Scripts/python.exe" ]; then
-  PYTHON="application/environment/.venv/Scripts/python.exe"
-elif [ -x "application/environment/.venv/bin/python" ]; then
-  PYTHON="application/environment/.venv/bin/python"
+if [ -x "essentials/runtime/environment/.venv/Scripts/python.exe" ]; then
+  PYTHON="essentials/runtime/environment/.venv/Scripts/python.exe"
+elif [ -x "essentials/runtime/environment/.venv/bin/python" ]; then
+  PYTHON="essentials/runtime/environment/.venv/bin/python"
 elif command -v python >/dev/null 2>&1; then
   PYTHON=$(command -v python)
 elif command -v python3 >/dev/null 2>&1; then

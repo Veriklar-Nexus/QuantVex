@@ -1,6 +1,6 @@
 # QuantVex Development Versioning
 
-This subsystem is developer-only. It does not participate in normal application startup and never changes \`application/control_center/app/version.json\`.
+This subsystem is developer-only. It does not participate in normal application startup and never changes \`core/control_center/app/version.json\`.
 
 ## Responsibilities
 
@@ -18,8 +18,8 @@ The local \`version_history.json\` is intentionally Git-ignored. It is machine-l
 From the QuantVex project root, after the project-local Python environment is ready:
 
 \`\`\`powershell
-.\application\environment\.venv\Scripts\python.exe -B .\dev\versioning\versioning.py initialize
-.\application\environment\.venv\Scripts\python.exe -B .\dev\versioning\versioning.py install-hooks
+.\essentials\runtime\environment\.venv\Scripts\python.exe -B .\dev\versioning\versioning.py initialize
+.\essentials\runtime\environment\.venv\Scripts\python.exe -B .\dev\versioning\versioning.py install-hooks
 \`\`\`
 
 Initialization imports all locally available commits and records current remote-tracking refs as a baseline. It does not invent historical push events because Git refs do not retain reliable push-event boundaries.
@@ -28,16 +28,16 @@ Initialization imports all locally available commits and records current remote-
 
 \`\`\`powershell
 # Show current local development version/history status
-.\application\environment\.venv\Scripts\python.exe -B .\dev\versioning\versioning.py status
+.\essentials\runtime\environment\.venv\Scripts\python.exe -B .\dev\versioning\versioning.py status
 
 # Reconcile pending pushes using already available remote-tracking refs
-.\application\environment\.venv\Scripts\python.exe -B .\dev\versioning\versioning.py sync
+.\essentials\runtime\environment\.venv\Scripts\python.exe -B .\dev\versioning\versioning.py sync
 
 # Fetch remotes, then reconcile pending pushes
-.\application\environment\.venv\Scripts\python.exe -B .\dev\versioning\versioning.py sync --fetch
+.\essentials\runtime\environment\.venv\Scripts\python.exe -B .\dev\versioning\versioning.py sync --fetch
 
 # Reinstall the QuantVex hooks if needed
-.\application\environment\.venv\Scripts\python.exe -B .\dev\versioning\versioning.py install-hooks
+.\essentials\runtime\environment\.venv\Scripts\python.exe -B .\dev\versioning\versioning.py install-hooks
 \`\`\`
 
 ## Push confirmation
@@ -48,7 +48,7 @@ The hooks never block a commit or push if version-history recording fails. The v
 
 ## Version boundaries
 
-- \`application/control_center/app/version.json\` is the product version shipped to users.
+- \`core/control_center/app/version.json\` is the product version shipped to users.
 - \`development_version\` in local history is a developer-only build identifier.
 - Commits and pushes do not create official releases or Git tags.
 - Official versions remain tied to the project's release process.

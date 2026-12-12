@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION_FILE = ROOT / "application" / "control_center" / "app" / "version.json"
+VERSION_FILE = ROOT / "core" / "control_center" / "app" / "version.json"
 HISTORY_FILE = Path(__file__).resolve().parent / "version_history.json"
 HOOKS_DIR = Path(__file__).resolve().parent / "hooks"
 
@@ -38,7 +38,7 @@ def load_product_version() -> dict:
         data = json.load(stream)
     for key in ("product", "version", "release_stage", "channel"):
         if not data.get(key):
-            raise ValueError(f"Missing '{key}' in application/control_center/app/version.json")
+            raise ValueError(f"Missing '{key}' in core/control_center/app/version.json")
     return data
 
 
