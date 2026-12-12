@@ -4,8 +4,8 @@
 /.agents/
 /.zed/
 
-# Local development workspace and owner-only project resources.
-# This directory is intentionally excluded from the public repository.
+# Local-only development workspace, internal documentation, hooks, and tooling.
+# Keep the entire directory on the developer's machine; never publish its contents.
 /dev/
 
 # User-owned data. Never include local databases, preferences, models,
