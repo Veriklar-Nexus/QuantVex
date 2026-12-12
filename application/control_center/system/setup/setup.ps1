@@ -1,4 +1,4 @@
-# QuantVex Setup Orchestrator — native PowerShell entry point.
+﻿# QuantVex Setup Orchestrator — native PowerShell entry point.
 # Reuse saved system information only when it is valid for this host.
 $ErrorActionPreference = 'Stop'
 
@@ -24,6 +24,9 @@ trap {
 }
 $registrationDirectory = Join-Path $projectRoot 'data\registration'
 $systemInfoPath = Join-Path $registrationDirectory 'system_info.json'
+$validatorModulePath = Join-Path $PSScriptRoot '..\validation\validators.psm1'
+if (-not (Test-Path -LiteralPath $validatorModulePath -PathType Leaf)) { throw 'QuantVex system validation module is missing.' }
+Import-Module $validatorModulePath -Force
 
 function Get-QVHostOS {
     if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::OSX)) {
@@ -72,41 +75,6 @@ function Get-QVHostExecutionEnvironment {
     return 'native'
 }
 
-function Test-QVSystemInfo {
-    param([string]$Path, [string]$CurrentOS, [string]$CurrentArchitecture, [string]$CurrentOSVersion, [string]$CurrentExecutionEnvironment)
-
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
-
-    try {
-        $saved = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
-        if ($saved.schema_version -ne 1 -or $saved.status -ne 'success' -or
-            $saved.stage -ne 'system_detection' -or $null -eq $saved.data) {
-            return $null
-        }
-
-        foreach ($field in @('os', 'architecture', 'os_version', 'execution_environment', 'platform')) {
-            if ([string]::IsNullOrWhiteSpace([string]$saved.data.$field)) { return $null }
-        }
-
-        if ($saved.data.os -ne $CurrentOS -or
-            $saved.data.architecture -ne $CurrentArchitecture -or
-            $saved.data.os_version -ne $CurrentOSVersion -or
-            $saved.data.execution_environment -ne $CurrentExecutionEnvironment -or
-            $saved.data.platform -ne "$($saved.data.os)-$($saved.data.architecture)") {
-            return $null
-        }
-
-        $supported = @(
-            'macos-x86_64', 'macos-arm64',
-            'linux-x86_64', 'linux-arm64',
-            'windows-x86_64', 'windows-arm64'
-        )
-        if ($saved.data.platform -notin $supported) { return $null }
-        return $saved
-    }
-    catch { return $null }
-}
-
 $currentOS = Get-QVHostOS
 if ($null -eq $currentOS) {
     throw 'Unable to identify a supported operating system.'
@@ -115,8 +83,8 @@ if ($null -eq $currentOS) {
 $currentArchitecture = Get-QVHostArchitecture
 $currentOSVersion = Get-QVHostOSVersion -CurrentOS $currentOS
 $currentExecutionEnvironment = Get-QVHostExecutionEnvironment -CurrentOS $currentOS
-$result = Test-QVSystemInfo -Path $systemInfoPath -CurrentOS $currentOS -CurrentArchitecture $currentArchitecture -CurrentOSVersion $currentOSVersion -CurrentExecutionEnvironment $currentExecutionEnvironment
-if ($null -ne $result) {
+$systemInfoValid = Test-QVSystemInfo -Path $systemInfoPath -CurrentOS $currentOS -CurrentArchitecture $currentArchitecture -CurrentOSVersion $currentOSVersion -CurrentExecutionEnvironment $currentExecutionEnvironment
+if ($systemInfoValid) {
 
 }
 else {
@@ -161,6 +129,10 @@ $projectRegistration = Register-QVProject -Context @{
 }
 if ($projectRegistration.status -ne 'success') {
     throw ("Project registration failed: " + ($projectRegistration.errors -join '; '))
+}
+$registrationPath = Join-Path $registrationDirectory 'registration.json'
+if (-not (Test-QVProjectRegistration -Path $registrationPath -ProjectRoot $projectRoot)) {
+    throw 'Project registration failed its read-only validation.'
 }
 
 Write-Host "Let's get QuantVex ready..." -ForegroundColor Cyan

@@ -9,9 +9,8 @@ $bootstrap = Join-Path $envRoot 'bootstrap.ps1'
 $cli = Join-Path $root 'application\control_center\core\cli\main.py'
 $python = Join-Path $envRoot '.venv\Scripts\python.exe'
 $statePath = Join-Path $envRoot 'state\environment.json'
-$registrationPath = Join-Path $root 'data\registration\registration.json'
 $commandName = if ($args.Count -gt 0) { [string]$args[0] } else { 'help' }
-$validCommands = @('help', 'version', 'setup', 'status', 'start', 'doctor', 'reset_setup')
+$validCommands = @('help', 'version', 'setup', 'status', 'start', 'doctor', 'reset_setup', 'update')
 
 function Write-QVUnknownCommand {
     Write-Host "Oops! I couldn't recognize that command."
@@ -22,61 +21,60 @@ function Write-QVNotReady {
     Write-Host "What you can do: Run 'quantvex setup' to get it ready, then try again."
 }
 function Write-QVNativeDoctor {
+    # Pre-Setup mode: check only prerequisites required to execute Setup.
+    # Setup-created registration, host identity, runtime, and state are not prerequisites.
     $issues = [System.Collections.Generic.List[string]]::new()
-    if (-not (Test-Path -LiteralPath $registrationPath -PathType Leaf)) {
-        $issues.Add('Project registration is missing.')
-    } else {
-        try {
-            $registration = Get-Content -LiteralPath $registrationPath -Raw | ConvertFrom-Json -ErrorAction Stop
-            if ([string]$registration.project_location -ne $root) { $issues.Add('Project location does not match the saved registration (relocation detected).') }
-            $parsed = [Guid]::Empty
-            if (-not [Guid]::TryParse([string]$registration.project_id, [ref]$parsed)) { $issues.Add('Project registration UUID is invalid.') }
-        } catch { $issues.Add('Project registration is unreadable or invalid.') }
+    $requiredFiles = @(
+        @{ Path = (Join-Path $root 'application\control_center\system\setup\setup.ps1'); Label = 'System setup orchestrator' },
+        @{ Path = (Join-Path $root 'application\control_center\system\setup\system_detection\system_detection.psm1'); Label = 'System detection module' },
+        @{ Path = (Join-Path $root 'application\control_center\system\setup\project_detection\project_registration.psm1'); Label = 'Project registration module' },
+        @{ Path = (Join-Path $root 'application\control_center\system\validation\validators.psm1'); Label = 'System validation module' },
+        @{ Path = (Join-Path $envRoot 'validation\validators.psm1'); Label = 'Environment validation module' },
+        @{ Path = $bootstrap; Label = 'Environment bootstrap' },
+        @{ Path = (Join-Path $root 'application\control_center\app\version.json'); Label = 'Product version metadata' }
+    )
+    foreach ($item in $requiredFiles) {
+        if (-not (Test-Path -LiteralPath $item.Path -PathType Leaf)) { $issues.Add("$($item.Label) is missing.") }
     }
-    if (-not (Test-Path -LiteralPath $statePath -PathType Leaf)) {
-        $issues.Add('Environment verification state is missing.')
-    } else {
-        try {
-            $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json -ErrorAction Stop
-            if ([string]$state.project_root -ne $root) { $issues.Add('Saved environment location does not match the current project location (relocation detected).') }
-            if (Test-Path -LiteralPath $registrationPath -PathType Leaf) {
-                if ([string]$state.project_id -ne [string]$registration.project_id) { $issues.Add('Environment and project registration identities do not match.') }
-            }
-        } catch { $issues.Add('Environment verification state is unreadable or invalid.') }
-    }
-    $systemInfoPath = Join-Path $root 'data\registration\system_info.json'
-    if (-not (Test-Path -LiteralPath $systemInfoPath -PathType Leaf)) {
-        $issues.Add('Saved system identification is missing.')
-    } else {
-        try {
-            $systemInfo = Get-Content -LiteralPath $systemInfoPath -Raw | ConvertFrom-Json -ErrorAction Stop
-            $currentOS = 'windows'
-            $currentArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
-            if ($currentArch -eq 'x64') { $currentArch = 'x86_64' }
-            if ($systemInfo.status -ne 'success' -or $systemInfo.data.os -ne $currentOS -or
-                $systemInfo.data.architecture -ne $currentArch -or $systemInfo.data.platform -ne "$currentOS-$currentArch") {
-                $issues.Add('Saved system identification does not match this host.')
-            }
-        } catch { $issues.Add('Saved system identification is unreadable or invalid.') }
-    }
-    $manifestPath = Join-Path $envRoot 'manifests\bootstrap_manifest.json'
-    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { $issues.Add('Pinned environment manifest is missing.') }
-    $lockPath = Join-Path $envRoot 'manifests\application-requirements.lock'
-    if (-not (Test-Path -LiteralPath $lockPath -PathType Leaf)) { $issues.Add('Dependency lockfile is missing.') }
-    $venvPythonHealthy = $false
-    if (Test-Path -LiteralPath $python -PathType Leaf) {
-        & $python -B -c 'import sys' 2>$null
-        $venvPythonHealthy = ($LASTEXITCODE -eq 0)
-    }
-    if (-not $venvPythonHealthy) { $issues.Add('Project virtual-environment Python is missing or unhealthy.') }
-    if (-not (Test-Path -LiteralPath (Join-Path $envRoot 'tools\uv\uv.exe') -PathType Leaf)) { $issues.Add('Project-local uv is missing.') }
-    Write-Host ''
-    Write-Host 'QuantVex Doctor - Full diagnostics'
-    if ($issues.Count -eq 0) { Write-Host 'Native checks passed; Python diagnostics are unavailable.' }
-    else { foreach ($issue in $issues) { Write-Host "[!] $issue" -ForegroundColor Yellow } }
-    Write-Host "What you can do: Run 'quantvex setup' to prepare or repair this project."
-}
 
+    $manifestPath = Join-Path $envRoot 'manifests\bootstrap_manifest.json'
+    try {
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        if ($manifest.schema_version -ne 1 -or -not $manifest.python_version -or -not $manifest.uv_version -or $null -eq $manifest.uv) {
+            throw 'Required pinned runtime fields are missing.'
+        }
+        $architecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+        if ($architecture -eq 'x64') { $architecture = 'x86_64' }
+        $platformKey = "windows-$architecture"
+        $pin = $manifest.uv.$platformKey
+        if ($null -eq $pin -or -not $pin.url -or -not $pin.sha256 -or -not $pin.executable) {
+            $issues.Add("Pinned uv runtime is unavailable or incomplete for $platformKey.")
+        }
+    } catch { $issues.Add('Pinned environment manifest is missing or invalid.') }
+
+    $lockPath = Join-Path $envRoot 'manifests\application-requirements.lock'
+    if (-not (Test-Path -LiteralPath $lockPath -PathType Leaf)) {
+        $issues.Add('Dependency lockfile is missing.')
+    } elseif ((Get-Item -LiteralPath $lockPath).Length -eq 0) {
+        $issues.Add('Dependency lockfile is empty.')
+    }
+    foreach ($requiredCommand in @('Invoke-WebRequest', 'Expand-Archive')) {
+        if (-not (Get-Command $requiredCommand -ErrorAction SilentlyContinue)) {
+            $issues.Add("Required PowerShell command '$requiredCommand' is unavailable.")
+        }
+    }
+
+    if ($issues.Count -eq 0) {
+        Write-Host "Doctor didn't find any errors so far."
+        Write-Host "What you can do: Run 'quantvex setup' to get it ready."
+        return $true
+    }
+    foreach ($issue in $issues) { Write-Host "  - $issue" }
+    Write-Host ''
+    Write-Host "What you can do: Fix the reported prerequisite issue(s), then run 'quantvex setup'."
+    return $false
+
+}
 if ($commandName -notin $validCommands -and $commandName -notin @('--help', '-h')) {
     Write-QVUnknownCommand
     exit 2
@@ -92,13 +90,25 @@ if ($commandName -in @('help', '--help', '-h')) {
     Write-Host '  quantvex help       Show available commands and usage.'
     Write-Host '  quantvex version    Show the installed QuantVex version.'
     Write-Host '  quantvex setup      Prepare or repair the project environment.'
-    Write-Host '  quantvex status     Show current environment readiness.'
     Write-Host '  quantvex start      Start QuantVex.'
-    Write-Host '  quantvex doctor     Run detailed system and environment diagnostics.'
+    Write-Host '  quantvex doctor     Diagnose Setup readiness and issues.'
+    Write-Host '  quantvex update     Choose Stable or Main and check for updates.'
     exit 0
 }
 
 if ($commandName -eq 'setup') {
+    # Doctor's basic environment checks run first. A verified consecutive run
+    # returns immediately without invoking any preparation or repair stage.
+    if ((Test-Path -LiteralPath $python -PathType Leaf) -and
+        (Test-Path -LiteralPath $cli -PathType Leaf)) {
+        try {
+            & $python -B $cli --check-awake 2>$null
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+        } catch {
+            # An unusable or incomplete runtime falls through to Setup recovery.
+        }
+    }
+
     $setupOrchestrator = Join-Path $root 'application\control_center\system\setup\setup.ps1'
     if (-not (Test-Path -LiteralPath $setupOrchestrator -PathType Leaf)) { throw 'QuantVex setup orchestrator is missing.' }
     & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $setupOrchestrator
@@ -128,8 +138,16 @@ if ((Test-Path -LiteralPath $python -PathType Leaf) -and (Test-Path -LiteralPath
     & $python -B -c 'import sys' 2>$null
     $pythonUsable = ($LASTEXITCODE -eq 0)
 }
-if ($commandName -eq 'doctor' -and -not $pythonUsable) {
-    Write-QVNativeDoctor
+if ($commandName -eq 'doctor' -and -not $stateExists) {
+    $nativeDoctorReady = Write-QVNativeDoctor
+    if ($nativeDoctorReady) { exit 0 }
+    exit 2
+}
+if ($commandName -eq 'doctor' -and $stateExists -and -not $pythonUsable) {
+    Write-Host '✗ Setup'
+    Write-Host '  - The prepared project environment is unavailable or incomplete.'
+    Write-Host ''
+    Write-Host "What you can do: Run 'quantvex setup' to repair the project environment."
     exit 2
 }
 if (-not $pythonUsable) {

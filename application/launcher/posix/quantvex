@@ -9,7 +9,6 @@ BOOTSTRAP="$ENV_ROOT/bootstrap.sh"
 CLI="$ROOT/application/control_center/core/cli/main.py"
 PYTHON="$ENV_ROOT/.venv/bin/python"
 STATE="$ENV_ROOT/state/environment.json"
-REGISTRATION="$ROOT/data/registration/registration.json"
 SETUP_ORCHESTRATOR="$ROOT/application/control_center/system/setup/setup.sh"
 COMMAND=${1:-help}
 
@@ -20,56 +19,92 @@ qv_not_ready() {
   printf '%s\n' "Sorry! QuantVex isn't set up yet." "What you can do: Run 'quantvex setup' to get it ready, then try again."
 }
 qv_native_doctor() {
-  issues=0
-  printf '\n%s\n' 'QuantVex Doctor - Full diagnostics'
-  if [ ! -f "$REGISTRATION" ]; then
-    echo '[!] Project registration is missing.'
-    issues=1
-  else
-    saved_location=$(sed -n 's/.*"project_location"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$REGISTRATION" | head -n 1)
-    if [ "$saved_location" != "$ROOT" ]; then
-      echo '[!] Project location does not match saved registration (relocation detected).'
-      issues=1
+  # Pre-Setup mode: inspect only prerequisites required to execute Setup.
+  # Setup-created registration, host identity, runtime, and state are not prerequisites.
+  issues=""
+  add_issue() {
+    issues="${issues}  - $1
+"
+  }
+  check_file() {
+    required_file=$1
+    label=$2
+    if [ ! -f "$required_file" ]; then
+      add_issue "$label is missing."
     fi
-  fi
-  if [ ! -f "$STATE" ]; then
-    echo '[!] Environment verification state is missing.'
-    issues=1
-  else
-    saved_root=$(sed -n 's/^[[:space:]]*"project_root"[[:space:]]*:[[:space:]]*"\(.*\)"[,]*[[:space:]]*$/\1/p' "$STATE" | head -n 1)
-    if [ "$saved_root" != "$ROOT" ]; then
-      echo '[!] Saved environment location does not match current location (relocation detected).'
-      issues=1
-    fi
-  fi
-  SYSTEM_INFO="$ROOT/data/registration/system_info.json"
-  if [ ! -f "$SYSTEM_INFO" ]; then
-    echo '[!] Saved system identification is missing.'
-    issues=1
-  else
-    case "$(uname -s)" in
-      Darwin) current_os=macos ;;
-      Linux) current_os=linux ;;
-      *) current_os=unsupported ;;
-    esac
-    machine=$(uname -m)
-    case "$machine" in x86_64|amd64|x64) current_arch=x86_64 ;; aarch64|arm64) current_arch=arm64 ;; *) current_arch=unsupported ;; esac
-    saved_platform=$(sed -n 's/.*"platform"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$SYSTEM_INFO" | head -n 1)
-    if [ "$saved_platform" != "$current_os-$current_arch" ]; then
-      echo '[!] Saved system identification does not match this host.'
-      issues=1
-    fi
-  fi
-  [ -f "$ENV_ROOT/manifests/bootstrap_manifest.json" ] || { echo '[!] Pinned environment manifest is missing.'; issues=1; }
-  [ -f "$ENV_ROOT/manifests/application-requirements.lock" ] || { echo '[!] Dependency lockfile is missing.'; issues=1; }
-  if [ ! -x "$PYTHON" ] || ! "$PYTHON" -B -c 'import sys' >/dev/null 2>&1; then echo '[!] Project virtual-environment Python is missing or unhealthy.'; issues=1; fi
-  [ -x "$ENV_ROOT/tools/uv/uv" ] || { echo '[!] Project-local uv is missing.'; issues=1; }
-  if [ "$issues" -eq 0 ]; then echo 'Native checks passed; Python diagnostics are unavailable.'; fi
-  echo "What you can do: Run 'quantvex setup' to prepare or repair this project."
-}
+  }
 
+  check_file "$SETUP_ORCHESTRATOR" 'System setup orchestrator'
+  check_file "$ROOT/application/control_center/system/setup/system_detection/system_detection.sh" 'System detection module'
+  check_file "$ROOT/application/control_center/system/setup/project_detection/project_registration.sh" 'Project registration module'
+  check_file "$ROOT/application/control_center/system/validation/validators.sh" 'System validation module'
+  check_file "$ENV_ROOT/validation/validators.sh" 'Environment validation module'
+  check_file "$BOOTSTRAP" 'Environment bootstrap'
+  check_file "$ROOT/application/control_center/app/version.json" 'Product version metadata'
+
+  case "$(uname -s)" in
+    Darwin) current_os=macos ;;
+    Linux) current_os=linux ;;
+    *)
+      add_issue 'This operating system is not supported by the POSIX Setup launcher.'
+      current_os=unsupported
+      ;;
+  esac
+  machine=$(uname -m 2>/dev/null || true)
+  case "$machine" in
+    x86_64|amd64|x64) current_arch=x86_64 ;;
+    aarch64|arm64) current_arch=arm64 ;;
+    *)
+      add_issue "This system architecture is not supported: $machine."
+      current_arch=unsupported
+      ;;
+  esac
+
+  MANIFEST="$ENV_ROOT/manifests/bootstrap_manifest.json"
+  PY_VERSION=""
+  UV_VERSION=""
+  if [ -f "$MANIFEST" ]; then
+    PY_VERSION=$(sed -n 's/.*"python_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$MANIFEST" | head -n 1)
+    UV_VERSION=$(sed -n 's/.*"uv_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$MANIFEST" | head -n 1)
+  fi
+  if [ -z "$PY_VERSION" ] || [ -z "$UV_VERSION" ]; then
+    add_issue 'Pinned environment manifest is missing or invalid.'
+  else
+    platform_key="$current_os-$current_arch"
+    if ! grep -Fq "\"$platform_key\"" "$MANIFEST" ||
+       ! grep -A 8 -F "\"$platform_key\"" "$MANIFEST" | grep -q '"url"' ||
+       ! grep -A 8 -F "\"$platform_key\"" "$MANIFEST" | grep -q '"sha256"' ||
+       ! grep -A 8 -F "\"$platform_key\"" "$MANIFEST" | grep -q '"archive"' ||
+       ! grep -A 8 -F "\"$platform_key\"" "$MANIFEST" | grep -q '"executable"'; then
+      add_issue "Pinned uv runtime is unavailable or incomplete for $platform_key."
+    fi
+  fi
+
+  LOCK="$ENV_ROOT/manifests/application-requirements.lock"
+  if [ ! -s "$LOCK" ]; then
+    add_issue 'Dependency lockfile is missing or empty.'
+  fi
+
+  for command_name in curl tar sed grep uname awk head date cat find cp chmod mv mkdir rm stat wc cut sleep kill printenv; do
+    if ! command -v "$command_name" >/dev/null 2>&1; then
+      add_issue "Required system command is unavailable: $command_name."
+    fi
+  done
+  if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
+    add_issue 'A SHA-256 verification command (sha256sum or shasum) is unavailable.'
+  fi
+
+  if [ -z "$issues" ]; then
+    printf '%s\n' "Doctor didn't find any errors so far."
+    printf '%s\n' "What you can do: Run 'quantvex setup' to get it ready."
+    return 0
+  fi
+  printf '%s' "$issues"
+  printf '\n%s\n' "What you can do: Fix the reported prerequisite issue(s), then run 'quantvex setup'."
+  return 2
+}
 case "$COMMAND" in
-  help|--help|-h|version|setup|status|start|doctor|reset_setup) ;;
+  help|--help|-h|version|setup|status|start|doctor|reset_setup|update) ;;
   *) qv_unknown_command >&2; exit 2 ;;
 esac
 
@@ -85,9 +120,9 @@ Available Commands:
   quantvex help       Show available commands and usage.
   quantvex version    Show the installed QuantVex version.
   quantvex setup      Prepare or repair the project environment.
-  quantvex status     Show current environment readiness.
   quantvex start      Start QuantVex.
-  quantvex doctor     Run detailed system and environment diagnostics.
+  quantvex doctor     Diagnose Setup readiness and issues.
+  quantvex update     Choose Stable or Main and check for updates.
 QV_HELP
   exit 0
 fi
@@ -119,8 +154,12 @@ if [ -x "$PYTHON" ] && [ -f "$CLI" ] && "$PYTHON" -B -c 'import sys' >/dev/null 
   PYTHON_OK=1
 fi
 
-if [ "$COMMAND" = doctor ] && [ "$PYTHON_OK" -ne 1 ]; then
+if [ "$COMMAND" = doctor ] && [ ! -f "$STATE" ]; then
   qv_native_doctor
+  exit $?
+fi
+if [ "$COMMAND" = doctor ] && [ -f "$STATE" ] && [ "$PYTHON_OK" -ne 1 ]; then
+  printf '%s\n' '✗ Setup' '  - The prepared project environment is unavailable or incomplete.' '' "What you can do: Run 'quantvex setup' to repair the project environment."
   exit 2
 fi
 if [ "$PYTHON_OK" -ne 1 ]; then

@@ -1,5 +1,7 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
+rem Keep Unicode CLI symbols consistent in the Windows console.
+chcp 65001 >nul
 rem Root Windows entry point. Shared behavior lives in the project-local launcher.
 for %%I in ("%~dp0application\launcher\windows\quantvex.ps1") do set "QV_LAUNCHER=%%~fI"
 if not exist "%QV_LAUNCHER%" (

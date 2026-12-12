@@ -37,11 +37,9 @@ get_current_os() {
   esac
 }
 
-extract_field() {
-  field=$1
-  file=$2
-  sed -n "s/.*\"$field\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$file" | sed -n '1p'
-}
+VALIDATORS="$SCRIPT_DIR/../validation/validators.sh"
+[ -f "$VALIDATORS" ] || { echo '[ERROR] QuantVex system validation module is missing.' >&2; exit 2; }
+. "$VALIDATORS"
 
 get_current_architecture() {
   machine=$(uname -m 2>/dev/null || true)
@@ -81,38 +79,6 @@ get_current_execution_environment() {
   esac
 }
 
-is_valid_system_info() {
-  file=$1
-  expected_os=$2
-  expected_architecture=$3
-  expected_os_version=$4
-  expected_execution_environment=$5
-  [ -f "$file" ] || return 1
-
-  grep -Eq '"schema_version"[[:space:]]*:[[:space:]]*1([,[:space:]]|$)' "$file" || return 1
-  grep -Eq '"status"[[:space:]]*:[[:space:]]*"success"' "$file" || return 1
-  grep -Eq '"stage"[[:space:]]*:[[:space:]]*"system_detection"' "$file" || return 1
-
-  saved_os=$(extract_field os "$file")
-  saved_architecture=$(extract_field architecture "$file")
-  saved_os_version=$(extract_field os_version "$file")
-  saved_execution_environment=$(extract_field execution_environment "$file")
-  saved_platform=$(extract_field platform "$file")
-
-  [ "$saved_os" = "$expected_os" ] &&
-  [ "$saved_architecture" = "$expected_architecture" ] &&
-  [ "$saved_os_version" = "$expected_os_version" ] &&
-  [ "$saved_execution_environment" = "$expected_execution_environment" ] &&
-  [ -n "$saved_os_version" ] &&
-  [ -n "$saved_execution_environment" ] &&
-  [ "$saved_platform" = "$saved_os-$saved_architecture" ] || return 1
-
-  case "$saved_platform" in
-    macos-x86_64|macos-arm64|linux-x86_64|linux-arm64) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
 current_os=$(get_current_os 2>&1) || {
   case "$current_os" in
     POSIX\ setup*) printf '%s\n' "$current_os" ;;
@@ -127,13 +93,12 @@ current_architecture=$(get_current_architecture) || {
 current_os_version=$(get_current_os_version "$current_os")
 current_execution_environment=$(get_current_execution_environment "$current_os")
 
-if is_valid_system_info "$SYSTEM_INFO_PATH" "$current_os" "$current_architecture" "$current_os_version" "$current_execution_environment"; then
-  os=$saved_os
-  architecture=$saved_architecture
-  os_version=$saved_os_version
-  execution_environment=$saved_execution_environment
-  platform=$saved_platform
-
+if qv_validate_system_info "$SYSTEM_INFO_PATH" "$current_os" "$current_architecture" "$current_os_version" "$current_execution_environment"; then
+  os=$current_os
+  architecture=$current_architecture
+  os_version=$current_os_version
+  execution_environment=$current_execution_environment
+  platform="$os-$architecture"
 else
 
 
@@ -204,6 +169,10 @@ case "$PROJECT_REGISTRATION_RESULT" in
     exit 3
     ;;
 esac
+if ! qv_validate_project_registration "$REGISTRATION_DIR/registration.json" "$PROJECT_ROOT"; then
+  printf '%s\n' '[ERROR] Project registration failed its read-only validation.' >&2
+  exit 3
+fi
 
 printf "Let's get QuantVex ready...\n"
 

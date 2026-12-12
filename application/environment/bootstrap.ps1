@@ -24,18 +24,22 @@ trap {
     exit 1
 }
 $envRoot = Join-Path $root 'application\environment'
+$validatorModulePath = Join-Path $envRoot 'validation\validators.psm1'
+if (-not (Test-Path -LiteralPath $validatorModulePath -PathType Leaf)) { throw 'QuantVex environment validation module is missing.' }
+Import-Module $validatorModulePath -Force
+$systemValidatorModulePath = Join-Path $root 'application\control_center\system\validation\validators.psm1'
+if (-not (Test-Path -LiteralPath $systemValidatorModulePath -PathType Leaf)) { throw 'QuantVex system validation module is missing.' }
+Import-Module $systemValidatorModulePath -Force
 $manifestPath = Join-Path $envRoot 'manifests\bootstrap_manifest.json'
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw "Environment manifest is missing: $manifestPath" }
 $m = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 $registrationPath = Join-Path $root 'data\registration\registration.json'
 if (-not (Test-Path -LiteralPath $registrationPath -PathType Leaf)) { throw 'Project registration is missing after the setup registration stage.' }
+if (-not (Test-QVProjectRegistration -Path $registrationPath -ProjectRoot $root)) {
+    throw 'Project registration is invalid or belongs to a different project location.'
+}
 $registration = Get-Content -LiteralPath $registrationPath -Raw | ConvertFrom-Json -ErrorAction Stop
 $projectId = [string]$registration.project_id
-$parsedProjectId = [Guid]::Empty
-if ($registration.schema_version -ne 1 -or -not [Guid]::TryParse($projectId, [ref]$parsedProjectId) -or
-    [IO.Path]::GetFullPath([string]$registration.project_location) -ne $root) {
-    throw 'Project registration does not match this QuantVex project location.'
-}
 
 # Runtime selection must use the system identification result created earlier by setup.
 $systemInfoPath = Join-Path $root 'data\registration\system_info.json'
@@ -47,9 +51,10 @@ try {
 } catch {
     throw "System information is invalid JSON: $systemInfoPath"
 }
-if ($systemInfo.schema_version -ne 1 -or $systemInfo.status -ne 'success' -or
-    $systemInfo.stage -ne 'system_detection' -or $null -eq $systemInfo.data) {
-    throw 'System information is invalid or incomplete. Run QuantVex setup again.'
+$hostArchitecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+if ($hostArchitecture -eq 'x64') { $hostArchitecture = 'x86_64' }
+if (-not (Test-QVSystemInfo -Path $systemInfoPath -CurrentOS 'windows' -CurrentArchitecture $hostArchitecture -CurrentOSVersion ([Environment]::OSVersion.Version.ToString()) -CurrentExecutionEnvironment 'native')) {
+    throw 'Saved system information does not match the current Windows host. Run QuantVex setup again.'
 }
 $key = [string]$systemInfo.data.platform
 if ($systemInfo.data.os -ne 'windows' -or $key -notmatch '^windows-(x86_64|arm64)$') {
@@ -175,19 +180,7 @@ function Invoke-NativeWithSpinner([string]$RunningLabel, [string]$SuccessLabel, 
     }
 }
 
-function Test-Uv([string]$Path, [string]$Expected) {
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
-    try {
-        $oldPreference = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        $out = & $Path --version 2>$null
-        $code = $LASTEXITCODE
-        $ErrorActionPreference = $oldPreference
-        return ($code -eq 0 -and (($out | Select-Object -First 1).ToString().Trim() -like "uv $Expected*"))
-    } catch { $ErrorActionPreference = 'Stop'; return $false }
-}
-
-if (-not (Test-Uv $uvPath ([string]$m.uv_version))) {
+if (-not (Test-QVExecutableVersion $uvPath ([string]$m.uv_version))) {
     $archive = Join-Path $downloadRoot ("uv-" + $m.uv_version + "-" + $key + ".zip")
     $stage = Join-Path $tempRoot ("uv-stage-" + [guid]::NewGuid().ToString('N'))
     $partial = "$archive.partial"
@@ -216,7 +209,7 @@ if (-not (Test-Uv $uvPath ([string]$m.uv_version))) {
         if (-not $candidate) { throw "The verified uv archive did not contain $uvName." }
         $stagedUv = Join-Path $toolsRoot 'uv.new.exe'
         Copy-Item -LiteralPath $candidate.FullName -Destination $stagedUv -Force
-        if (-not (Test-Uv $stagedUv ([string]$m.uv_version))) { throw 'Staged uv failed its version check.' }
+        if (-not (Test-QVExecutableVersion $stagedUv ([string]$m.uv_version))) { throw 'Staged uv failed its version check.' }
         if (Test-Path -LiteralPath $uvPath) { Move-Item -LiteralPath $uvPath -Destination ($uvPath + '.invalid-' + (Get-Date -Format 'yyyyMMddHHmmss')) }
         Move-Item -LiteralPath $stagedUv -Destination $uvPath
     } finally {
@@ -226,33 +219,27 @@ if (-not (Test-Uv $uvPath ([string]$m.uv_version))) {
 }
 
 $pythonVersion = [string]$m.python_version
-$null = Invoke-NativeWithSpinner "Installing Python $pythonVersion..." "Python $pythonVersion installed" $uvPath @('python', 'install', $pythonVersion)
-$pythonResult = Invoke-Native $uvPath @('python', 'find', $pythonVersion)
-$pythonExe = ($pythonResult | Select-Object -Last 1).ToString().Trim()
-if (-not (Test-Path -LiteralPath $pythonExe -PathType Leaf)) { throw "Managed Python executable was not found: $pythonExe" }
-$actualPython = (Invoke-Native $pythonExe @('-c', 'import platform; print(platform.python_version())') | Select-Object -Last 1).ToString().Trim()
-if ($actualPython -ne $pythonVersion) { throw "Managed Python version check failed. Expected $pythonVersion, got $actualPython." }
+$pythonExe = $null
+try {
+    $pythonResult = Invoke-Native $uvPath @('python', 'find', $pythonVersion)
+    $candidatePython = ($pythonResult | Select-Object -Last 1).ToString().Trim()
+    if (Test-QVPythonRuntime $candidatePython $pythonVersion) { $pythonExe = $candidatePython }
+} catch { $pythonExe = $null }
+if (-not $pythonExe) {
+    $null = Invoke-NativeWithSpinner "Installing Python $pythonVersion..." "Python $pythonVersion installed" $uvPath @('python', 'install', $pythonVersion)
+    $pythonResult = Invoke-Native $uvPath @('python', 'find', $pythonVersion)
+    $pythonExe = ($pythonResult | Select-Object -Last 1).ToString().Trim()
+    if (-not (Test-QVPythonRuntime $pythonExe $pythonVersion)) { throw "Managed Python runtime validation failed for version $pythonVersion." }
+} else {
+    Write-Host ("✓ Python " + $pythonVersion + " already available") -ForegroundColor Green
+}
 
 $lockPath = Join-Path $envRoot ([string]$m.dependency_lock)
 if (-not (Test-Path -LiteralPath $lockPath -PathType Leaf)) { throw "Dependency lockfile is missing: $lockPath. No dependencies were changed." }
 $venvPython = Join-Path $venvRoot 'Scripts\python.exe'
-$venvValid = $false
 $existingStatePath = Join-Path $stateRoot 'environment.json'
-$stateMatchesProject = $false
-if (Test-Path -LiteralPath $existingStatePath -PathType Leaf) {
-    try {
-        $existingState = Get-Content -LiteralPath $existingStatePath -Raw | ConvertFrom-Json -ErrorAction Stop
-        $stateMatchesProject = ([string]$existingState.project_id -eq $projectId -and
-            [string]$existingState.project_root -eq $root -and
-            [string]$existingState.platform -eq $key)
-    } catch { $stateMatchesProject = $false }
-}
-if ($stateMatchesProject -and (Test-Path -LiteralPath $venvPython -PathType Leaf)) {
-    try {
-        $probe = Invoke-Native $venvPython @('-c', 'import sys,platform; print(platform.python_version()); print(sys.base_prefix)')
-        $venvValid = (($probe[0].ToString().Trim() -eq $pythonVersion) -and ($probe[1].ToString().Trim().StartsWith($pythonRoot, [StringComparison]::OrdinalIgnoreCase)))
-    } catch { $venvValid = $false }
-}
+$stateMatchesProject = Test-QVEnvironmentStateIdentity -StatePath $existingStatePath -ProjectId $projectId -ProjectRoot $root -Platform $key
+$venvValid = $stateMatchesProject -and (Test-QVVirtualEnvironment -PythonPath $venvPython -ExpectedVersion $pythonVersion -ManagedPythonRoot $pythonRoot)
 if ($env:QV_FORCE_REBUILD_VENV -eq '1') { $venvValid = $false }
 if (-not $venvValid) {
     if (Test-Path -LiteralPath $venvRoot) {
@@ -262,9 +249,18 @@ if (-not $venvValid) {
         Remove-Item -LiteralPath $venvRoot -Recurse -Force
     }
     Invoke-NativeWithSpinner "Creating virtual environment..." "Virtual environment created" $uvPath @('venv', '--python', $pythonExe, $venvRoot)
+} else {
+    Write-Host '✓ Virtual environment already ready' -ForegroundColor Green
 }
-if (-not (Test-Path -LiteralPath $venvPython -PathType Leaf)) { throw 'The project virtual environment is incomplete.' }
-Invoke-NativeWithSpinner "Installing dependencies..." "Dependencies installed" $uvPath @('pip', 'sync', '--python', $venvPython, $lockPath)
+if (-not (Test-QVVirtualEnvironment -PythonPath $venvPython -ExpectedVersion $pythonVersion -ManagedPythonRoot $pythonRoot)) {
+    throw 'The project virtual environment is incomplete or invalid.'
+}
+$dependencyPlan = Get-QVDependencySyncPlan -UvPath $uvPath -PythonPath $venvPython -LockPath $lockPath
+if ($dependencyPlan.NeedsSync) {
+    Invoke-NativeWithSpinner "Synchronizing dependencies..." "Dependencies synchronized" $uvPath @('pip', 'sync', '--python', $venvPython, $lockPath)
+} else {
+    Write-Host '✓ Dependencies already synchronized' -ForegroundColor Green
+}
 
 $lockInfo = Get-Item -LiteralPath $lockPath
 $productVersionPath = Join-Path $root 'application\control_center\app\version.json'

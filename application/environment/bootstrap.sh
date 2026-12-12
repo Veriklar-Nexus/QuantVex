@@ -42,43 +42,44 @@ qv_bootstrap_exit() {
 }
 trap qv_bootstrap_exit EXIT
 ENV_ROOT="$ROOT/application/environment"
+ENV_VALIDATORS="$ENV_ROOT/validation/validators.sh"
+SYSTEM_VALIDATORS="$ROOT/application/control_center/system/validation/validators.sh"
+[ -f "$ENV_VALIDATORS" ] || { echo '[ERROR] QuantVex environment validation module is missing.' >&2; exit 2; }
+[ -f "$SYSTEM_VALIDATORS" ] || { echo '[ERROR] QuantVex system validation module is missing.' >&2; exit 2; }
+. "$ENV_VALIDATORS"
+. "$SYSTEM_VALIDATORS"
 MANIFEST="$ENV_ROOT/manifests/bootstrap_manifest.json"
 [ -f "$MANIFEST" ] || { echo "Environment manifest is missing: $MANIFEST" >&2; exit 2; }
 REGISTRATION="$ROOT/data/registration/registration.json"
 [ -f "$REGISTRATION" ] || { echo 'Project registration is missing after the setup registration stage.' >&2; exit 2; }
 PROJECT_ID=$(sed -n 's/.*"project_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$REGISTRATION" | head -n 1)
 PROJECT_LOCATION=$(sed -n 's/.*"project_location"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$REGISTRATION" | head -n 1)
-case "$PROJECT_ID" in ????????-????-????-????-????????????) ;; *) echo 'Project registration UUID is invalid.' >&2; exit 2 ;; esac
-[ "$PROJECT_LOCATION" = "$ROOT" ] || { echo 'Project registration does not match this QuantVex project location.' >&2; exit 2; }
+if ! qv_validate_project_registration "$REGISTRATION" "$ROOT"; then
+  echo 'Project registration is invalid or belongs to a different project location.' >&2
+  exit 2
+fi
 
 # Select the pinned runtime from the system information produced by setup.
 SYSTEM_INFO="$ROOT/data/registration/system_info.json"
 [ -f "$SYSTEM_INFO" ] || { echo "System information is missing. Run QuantVex setup first: $SYSTEM_INFO" >&2; exit 2; }
 
 
-# Read the simple string fields from the setup-generated JSON object.
-system_info_field() {
-  grep -m 1 "\"$1\"" "$SYSTEM_INFO" | awk -F '"' '{print $4}'
-}
-
-grep -Eq '"schema_version"[[:space:]]*:[[:space:]]*1([,[:space:]]|$)' "$SYSTEM_INFO" &&
-grep -Eq '"status"[[:space:]]*:[[:space:]]*"success"' "$SYSTEM_INFO" &&
-grep -Eq '"stage"[[:space:]]*:[[:space:]]*"system_detection"' "$SYSTEM_INFO" || {
-  echo "System information is invalid or incomplete. Run QuantVex setup again." >&2
-  exit 2
-}
-
-OS=$(system_info_field os)
-ARCH=$(system_info_field architecture)
-KEY=$(system_info_field platform)
-[ "$OS" = "$HOST_OS" ] && [ "$ARCH" = "$HOST_ARCH" ] || {
+# Validate the setup-generated host record through the shared read-only validator.
+case "$HOST_OS" in
+  macos) HOST_OS_VERSION=$(sw_vers -productVersion 2>/dev/null || uname -r) ;;
+  linux) HOST_OS_VERSION=$(uname -r) ;;
+esac
+HOST_EXECUTION_ENVIRONMENT=native
+if [ "$HOST_OS" = linux ] && { [ -n "$(printenv WSL_INTEROP 2>/dev/null || true)" ] || grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null; }; then
+  HOST_EXECUTION_ENVIRONMENT=wsl
+fi
+if ! qv_validate_system_info "$SYSTEM_INFO" "$HOST_OS" "$HOST_ARCH" "$HOST_OS_VERSION" "$HOST_EXECUTION_ENVIRONMENT"; then
   echo "Saved system information does not match the current POSIX host. Run QuantVex setup to refresh it." >&2
   exit 2
-}
-[ -n "$OS" ] && [ -n "$ARCH" ] && [ "$KEY" = "$OS-$ARCH" ] || {
-  echo "System information contains an invalid platform definition." >&2
-  exit 2
-}
+fi
+OS=$(qv_validation_extract_field os "$SYSTEM_INFO")
+ARCH=$(qv_validation_extract_field architecture "$SYSTEM_INFO")
+KEY=$(qv_validation_extract_field platform "$SYSTEM_INFO")
 case "$KEY" in
   linux-x86_64|linux-arm64|macos-x86_64|macos-arm64) ;;
   *) echo "POSIX bootstrap cannot prepare the detected platform: $KEY" >&2; exit 2 ;;
@@ -147,7 +148,7 @@ qv_run_with_spinner() {
 }
 
 UV_PATH="$TOOLS/$UV_EXE"
-if [ ! -x "$UV_PATH" ] || [ "$("$UV_PATH" --version 2>/dev/null || true)" != "uv $UV_VERSION" ]; then
+if ! qv_test_uv_version "$UV_PATH" "$UV_VERSION"; then
   ARCHIVE="$DOWNLOADS/uv-$UV_VERSION-$KEY.$UV_ARCHIVE"
   PART="$ARCHIVE.partial"
   STAGE="$TEMP/uv-stage-$$"
@@ -177,33 +178,44 @@ if [ ! -x "$UV_PATH" ] || [ "$("$UV_PATH" --version 2>/dev/null || true)" != "uv
   rm -rf "$STAGE"
 fi
 
-qv_run_with_spinner "Installing Python $PY_VERSION..." "Python $PY_VERSION installed" "$UV_PATH" python install "$PY_VERSION"
-PY_EXE=$("$UV_PATH" python find "$PY_VERSION")
-[ -x "$PY_EXE" ] || { echo "Managed Python was not found: $PY_EXE" >&2; exit 2; }
-ACTUAL_PY=$("$PY_EXE" -c 'import platform; print(platform.python_version())')
-[ "$ACTUAL_PY" = "$PY_VERSION" ] || { echo "Python version mismatch: $ACTUAL_PY" >&2; exit 2; }
+PY_EXE=""
+CANDIDATE_PY=$("$UV_PATH" python find "$PY_VERSION" 2>/dev/null || true)
+if [ -n "$CANDIDATE_PY" ] && qv_test_python_runtime "$CANDIDATE_PY" "$PY_VERSION"; then
+  PY_EXE=$CANDIDATE_PY
+  printf '✓ Python %s already available\n' "$PY_VERSION"
+else
+  qv_run_with_spinner "Installing Python $PY_VERSION..." "Python $PY_VERSION installed" "$UV_PATH" python install "$PY_VERSION"
+  PY_EXE=$("$UV_PATH" python find "$PY_VERSION")
+  qv_test_python_runtime "$PY_EXE" "$PY_VERSION" || { echo "Managed Python runtime validation failed for version $PY_VERSION." >&2; exit 2; }
+fi
 
 LOCK="$ENV_ROOT/$LOCK_REL"
 [ -f "$LOCK" ] || { echo "Dependency lockfile is missing: $LOCK" >&2; exit 2; }
 VENV_PY="$VENV/bin/python"
-VENV_VALID=0
 STATE_FILE="$STATE/environment.json"
-STATE_MATCH=0
-if [ -f "$STATE_FILE" ] && grep -Fq "\"project_id\": \"$PROJECT_ID\"" "$STATE_FILE" && grep -Fq "\"project_root\": \"$ROOT\"" "$STATE_FILE" && grep -Fq "\"platform\": \"$KEY\"" "$STATE_FILE"; then STATE_MATCH=1; fi
-if [ "$STATE_MATCH" -eq 1 ] && [ -x "$VENV_PY" ]; then
-  PROBE=$("$VENV_PY" -c 'import sys,platform; print(platform.python_version()); print(sys.base_prefix)' 2>/dev/null || true)
-  PROBE_VERSION=$(printf '%s\n' "$PROBE" | sed -n '1p')
-  PROBE_BASE=$(printf '%s\n' "$PROBE" | sed -n '2p')
-  case "$PROBE_BASE" in "$PYTHON_ROOT"/*) if [ "$PROBE_VERSION" = "$PY_VERSION" ]; then VENV_VALID=1; fi ;; esac
+if qv_test_environment_state_identity "$STATE_FILE" "$PROJECT_ID" "$ROOT" "$KEY" &&
+   qv_test_virtual_environment "$VENV_PY" "$PY_VERSION" "$PYTHON_ROOT"; then
+  VENV_VALID=1
+else
+  VENV_VALID=0
 fi
-if [ "${QV_FORCE_REBUILD_VENV:-0}" = 1 ]; then VENV_VALID=0; fi
+QV_FORCE_REBUILD=$(printenv QV_FORCE_REBUILD_VENV 2>/dev/null || printf 0)
+if [ "$QV_FORCE_REBUILD" = 1 ]; then VENV_VALID=0; fi
 if [ "$VENV_VALID" -ne 1 ]; then
   case "$VENV" in "$ENV_ROOT"/.venv) ;; *) echo "Refusing to remove path outside project venv: $VENV" >&2; exit 2 ;; esac
   if [ -e "$VENV" ]; then rm -rf "$VENV"; fi
   qv_run_with_spinner "Creating virtual environment..." "Virtual environment created" "$UV_PATH" venv --python "$PY_EXE" "$VENV"
+else
+  printf '%s\n' '✓ Virtual environment already ready'
 fi
-[ -x "$VENV_PY" ] || { echo "Virtual environment validation failed." >&2; exit 2; }
-qv_run_with_spinner "Installing dependencies..." "Dependencies installed" "$UV_PATH" pip sync --python "$VENV_PY" "$LOCK"
+qv_test_virtual_environment "$VENV_PY" "$PY_VERSION" "$PYTHON_ROOT" || { echo "Virtual environment validation failed." >&2; exit 2; }
+if qv_dependencies_need_sync "$UV_PATH" "$VENV_PY" "$LOCK"; then
+  qv_run_with_spinner "Synchronizing dependencies..." "Dependencies synchronized" "$UV_PATH" pip sync --python "$VENV_PY" "$LOCK"
+else
+  sync_status=$?
+  [ "$sync_status" -eq 1 ] || { echo "Dependency validation failed." >&2; exit 2; }
+  printf '%s\n' '✓ Dependencies already synchronized'
+fi
 
 LOCK_SIZE=$(wc -c < "$LOCK" | tr -d ' ')
 LOCK_MTIME=$(stat -c %Y "$LOCK" 2>/dev/null || stat -f %m "$LOCK")
