@@ -105,11 +105,10 @@ class UpdateCLITests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("New Update Available.", output.getvalue())
         self.assertIn("Would you like to update?", output.getvalue())
-        self.assertIn("1) Update to Main (bbbbbbbbbbbb)", output.getvalue())
+        self.assertIn("1) Update to latest Main (bbbbbbbbbbbb)", output.getvalue())
         self.assertIn("Press Esc to Exit", output.getvalue())
         self.assertIn("Update cancelled. Nothing was changed.", output.getvalue())
         self.assertNotIn("Installed Main commit:", output.getvalue())
-        run_update.assert_not_called()
 
     def test_release_available_prompts_without_downloading(self):
         result = SimpleNamespace(
@@ -136,11 +135,15 @@ class UpdateCLITests(unittest.TestCase):
         self.assertNotIn("Installed version:", output.getvalue())
         download.assert_not_called()
 
-    def test_main_update_orchestration_is_disabled_for_now(self):
-        from core.control_center.update.orchestrator import run_main_update
-
-        with self.assertRaisesRegex(NotImplementedError, "intentionally disabled"):
-            run_main_update(SimpleNamespace(), Path("."))
+    def test_main_selection_runs_update_action_only_after_confirmation(self):
+        with patch.object(cli, "_read_update_selection_key", return_value="1"):
+            action = __import__("unittest.mock", fromlist=["Mock"]).Mock()
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = cli._select_available_update("latest Main (bbbbbbbbbbbb)", update_action=action)
+        self.assertEqual(code, 0)
+        action.assert_called_once_with()
+        self.assertIn("New Update Available.", output.getvalue())
 
     def test_channel_flags_and_check_flag_are_not_supported(self):
         for args in (["--release"], ["--main"], ["--check"], ["--check", "main"]):

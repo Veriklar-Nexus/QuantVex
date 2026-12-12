@@ -511,7 +511,19 @@ def _check_main_updates() -> int:
         experience("The Main checker returned an unexpected result.", good=False)
         return 2
 
-    return _select_available_update(f"Main ({result.latest_commit[:12]})")
+    def apply_main_update() -> None:
+        from core.control_center.update.orchestrator import run_main_update
+
+        update = run_main_update(result, ROOT, progress=print)
+        print(f"✓ Downloaded and verified commit {update.downloaded.commit[:12]}")
+        print(f"✓ Applied {update.installed.installed_files} updated files")
+        print(f"✓ Verified QuantVex {update.verification.product_version}")
+        print("QuantVex has been updated successfully.")
+
+    return _select_available_update(
+        f"latest Main ({result.latest_commit[:12]})",
+        update_action=apply_main_update,
+    )
 
 
 def _read_update_selection_key() -> str:
@@ -569,8 +581,8 @@ def _select_update_channel() -> str | None:
     return None
 
 
-def _select_available_update(version_label: str) -> int:
-    """Offer the detected version without starting the not-yet-implemented update stages."""
+def _select_available_update(version_label: str, *, update_action=None) -> int:
+    """Offer an update and run its channel-specific installation workflow when selected."""
     print("New Update Available.")
     print("Would you like to update?")
     print(f"  1) Update to {version_label}")
@@ -594,7 +606,19 @@ def _select_available_update(version_label: str) -> int:
         print("Update cancelled. Nothing was changed.")
         return 0
 
-    print("Update installation is not available in this stage. Nothing was changed.")
+    if update_action is None:
+        print("Update installation is not available for this channel yet. Nothing was changed.")
+        return 0
+
+    try:
+        update_action()
+    except Exception as exc:  # noqa: BLE001 - report update failures at the CLI boundary.
+        write_setup_error("\\core\\control_center\\core\\cli\\main.py", exc)
+        experience("The update could not be completed.", good=False)
+        print(f"      {exc}")
+        print("      Pre-update backup and automatic rollback are not available yet.")
+        print("      Review the update log before retrying.")
+        return 2
     return 0
 
 

@@ -38,7 +38,16 @@ class MainCheckResult:
 
 
 def _local_revision(project_root: Path) -> tuple[str, bool]:
-    """Read the installed checkout revision and whether local files are modified."""
+    """Read the installed Main revision and detect edits against its file baseline."""
+    from .revision_state import RevisionStateError, load_revision_state, local_changes
+
+    try:
+        state = load_revision_state(project_root)
+        if state is not None:
+            return state["commit"], bool(local_changes(project_root, state))
+    except RevisionStateError as exc:
+        raise MainCheckError(str(exc)) from exc
+
     try:
         head = subprocess.run(
             ["git", "-C", str(project_root), "rev-parse", "--verify", "HEAD"],

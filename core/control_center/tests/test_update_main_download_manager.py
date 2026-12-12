@@ -67,6 +67,10 @@ class MainDownloadManagerTests(unittest.TestCase):
             self.assertTrue(result.archive_path.is_file())
             self.assertTrue(result.staging_directory.is_relative_to(root / "essentials/runtime/temp/update/main"))
             self.assertTrue(result.sha256)
+            self.assertEqual(
+                result.file_hashes["core/control_center/core/cli/main.py"],
+                __import__("hashlib").sha256(b"# Main source snapshot\n").hexdigest(),
+            )
 
     def test_rejects_archive_path_traversal_and_cleans_staging(self):
         with tempfile.TemporaryDirectory() as temp:

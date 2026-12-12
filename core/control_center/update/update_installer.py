@@ -15,6 +15,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from .main_download_manager import DownloadedMain
 
@@ -136,7 +137,12 @@ def _validate_pins(source: Path, root: Path) -> tuple[str, str, Path]:
     return python_version, uv_version, lock
 
 
-def install_main_update(download: DownloadedMain, project_root: Path) -> InstallResult:
+def install_main_update(
+    download: DownloadedMain,
+    project_root: Path,
+    *,
+    progress: Callable[[str], None] | None = None,
+) -> InstallResult:
     """Install a verified Main snapshot, temporarily bypassing backup creation."""
     try:
         root = Path(project_root).resolve(strict=True)
@@ -148,8 +154,28 @@ def install_main_update(download: DownloadedMain, project_root: Path) -> Install
     if not (source / "core/control_center/core/cli/main.py").is_file():
         raise UpdateInstallError("The staged Main snapshot is missing the QuantVex application entry point.")
 
+    staged_hashes: dict[str, str] = {}
+    for candidate in source.rglob("*"):
+        if candidate.is_symlink():
+            raise UpdateInstallError("The staged source contains a symbolic link; refusing installation.")
+        if candidate.is_file():
+            relative = _relative(candidate, source)
+            digest = hashlib.sha256()
+            with candidate.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            staged_hashes[relative] = digest.hexdigest()
+    if staged_hashes != download.file_hashes:
+        raise UpdateInstallError("The staged Main source changed after download verification; refusing installation.")
+
     python_version, uv_version, lock_source = _validate_pins(source, root)
-    changed = _local_changes(root)
+    from .revision_state import RevisionStateError, load_revision_state, local_changes
+
+    try:
+        revision_state = load_revision_state(root)
+        changed = local_changes(root, revision_state)
+    except RevisionStateError as exc:
+        raise UpdateInstallError(str(exc)) from exc
     critical_paths = {
         "essentials/runtime/manifests/bootstrap_manifest.json",
         "essentials/runtime/manifests/application-requirements.lock",
@@ -174,10 +200,14 @@ def install_main_update(download: DownloadedMain, project_root: Path) -> Install
         relative = _relative(candidate, source)
         if _is_protected(relative):
             continue
-        if relative in changed:
+        destination = root / Path(*relative.split("/"))
+        if relative in changed or (
+            destination.exists()
+            and revision_state is not None
+            and relative not in revision_state["files"]
+        ):
             preserved.append(relative)
             continue
-        destination = root / Path(*relative.split("/"))
         try:
             destination.resolve(strict=False).relative_to(root)
         except ValueError as exc:
@@ -201,6 +231,8 @@ def install_main_update(download: DownloadedMain, project_root: Path) -> Install
             if source_hash != staged_hash:
                 raise UpdateInstallError(f"Staged copy verification failed for {relative}.")
             prepared.append((temporary, destination, relative))
+        if progress:
+            progress("Applying the staged update files...")
         for temporary, destination, relative in prepared:
             os.replace(temporary, destination)
     except (OSError, UpdateInstallError) as exc:
@@ -224,6 +256,8 @@ def install_main_update(download: DownloadedMain, project_root: Path) -> Install
     lock_target = env / manifest["dependency_lock"]
     if not lock_target.is_file():
         raise UpdateInstallError("The updated dependency lockfile was not installed at its declared location.")
+    if progress:
+        progress("Synchronizing the pinned project dependencies...")
     sync = subprocess.run(
         [str(uv), "pip", "sync", "--python", str(venv_python), str(lock_target)],
         cwd=root, capture_output=True, text=True, timeout=600, check=False,

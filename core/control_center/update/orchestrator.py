@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from .download_manager import DownloadedRelease, download_release
 from .main_checker import MainCheckResult, check_latest_main
@@ -50,10 +51,47 @@ def download_selected_main(main: MainCheckResult, project_root: Path) -> Downloa
     return download_main_snapshot(main, project_root)
 
 
-def run_main_update(main: MainCheckResult, project_root: Path) -> MainUpdateResult:
-    """Reserved until the complete staged Main update transaction is implemented."""
-    raise NotImplementedError(
-        "Main update processing is intentionally disabled. The current CLI only identifies the selected channel and compares versions."
+def run_main_update(
+    main: MainCheckResult,
+    project_root: Path,
+    *,
+    progress: Callable[[str], None] | None = None,
+) -> MainUpdateResult:
+    """Download, validate, apply, and verify one exact public Main commit.
+
+    Pre-update backups are intentionally omitted for this initial implementation.
+    If application or post-update verification fails, the project may require
+    manual repair; callers must report that limitation clearly.
+    """
+    if progress:
+        progress("Downloading the exact Main commit into the project temp folder...")
+    downloaded = download_selected_main(main, project_root)
+    if progress:
+        progress("Verifying the downloaded source and preparing staged replacements...")
+    installed = install_main_update(downloaded, project_root, progress=progress)
+    if progress:
+        progress("Running post-update environment verification...")
+    verification = verify_updated_installation(project_root)
+
+    from .revision_state import load_revision_state, write_revision_state
+
+    previous = load_revision_state(project_root)
+    installed_hashes = dict(downloaded.file_hashes)
+    if previous is not None:
+        for relative in installed.preserved_local_files:
+            if relative in previous["files"]:
+                installed_hashes[relative] = previous["files"][relative]
+            else:
+                installed_hashes.pop(relative, None)
+    else:
+        for relative in installed.preserved_local_files:
+            installed_hashes.pop(relative, None)
+    write_revision_state(project_root, downloaded.commit, installed_hashes)
+
+    return MainUpdateResult(
+        downloaded=downloaded,
+        installed=installed,
+        verification=verification,
     )
 
 

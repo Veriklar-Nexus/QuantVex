@@ -47,7 +47,7 @@ Use the same commands on Windows, Linux and macOS:
 | `quantvex status` | Check project registration, runtime, pinned tools, packages and environment readiness. |
 | `quantvex doctor` | Run the available setup diagnostics and report issues that need attention. |
 | `quantvex start` | Request startup of the interactive QuantVex application. The application runtime is not included in this alpha build, so this command is not currently usable. |
-| `quantvex update` | Choose Release or Main and check whether an update is available. It does not install an update in this alpha stage. |
+| `quantvex update` | Choose Release or Main. Main can download, stage, apply and verify the latest commit. Release currently performs availability checks only. |
 
 ### Update channels
 
@@ -56,7 +56,11 @@ The update command asks you to choose one of these channels:
 - **Release** — checks for the latest official published release.
 - **Main** — checks the public Main branch for a newer commit.
 
-The command currently checks availability only. Update installation is not available in this alpha stage.
+Selecting **Main** starts the update workflow: QuantVex downloads the exact commit into `essentials/runtime/temp/update/`, validates the extracted source, stages and applies eligible files, then verifies the installed environment.
+
+The pre-update backup and automatic rollback stages are not implemented yet. If installation or post-update verification fails, manual repair may be required. Keep the project directory accessible and do not interrupt an update once file application begins.
+
+Selecting **Release** currently checks availability only; release-package installation is not yet enabled.
 
 ## 5. Troubleshooting
 

@@ -76,6 +76,29 @@ class MainCheckerTests(unittest.TestCase):
         self.assertTrue(result.working_tree_dirty)
         self.assertEqual(result.commit_message, "Implement feature")
 
+    def test_uses_recorded_installed_revision_after_archive_update(self):
+        import hashlib
+        from core.control_center.update.revision_state import write_revision_state
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "core/app.py"
+            target.parent.mkdir()
+            target.write_text("installed source", encoding="utf-8")
+            digest = hashlib.sha256(b"installed source").hexdigest()
+            write_revision_state(root, self.local_sha, {"core/app.py": digest})
+            with patch(
+                "core.control_center.update.revision_state.subprocess.run",
+                return_value=Mock(returncode=0, stdout=b"", stderr=b""),
+            ), patch(
+                "core.control_center.update.main_checker.urlopen",
+                return_value=FakeResponse(self.payload(self.local_sha)),
+            ):
+                result = check_latest_main(root)
+        self.assertEqual(result.status, "current")
+        self.assertEqual(result.current_commit, self.local_sha)
+        self.assertFalse(result.working_tree_dirty)
+
     def test_rejects_missing_local_git_revision(self):
         failed = Mock(returncode=128, stdout="", stderr="not a git repository")
         with tempfile.TemporaryDirectory() as temp, patch(

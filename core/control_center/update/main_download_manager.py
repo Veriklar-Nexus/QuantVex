@@ -40,6 +40,7 @@ class DownloadedMain:
     sha256: str
     size: int
     file_count: int
+    file_hashes: dict[str, str]
 
 
 def _safe_member(name: str) -> tuple[str, ...]:
@@ -157,6 +158,11 @@ def download_main_snapshot(
                 file_count += 1
         if file_count == 0 or not (source_dir / "core" / "control_center" / "core" / "cli" / "main.py").is_file():
             raise MainDownloadError("The downloaded Main snapshot does not contain the expected QuantVex source tree.")
+        file_hashes = {
+            path.relative_to(source_dir).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in source_dir.rglob("*")
+            if path.is_file() and not path.is_symlink()
+        }
         return DownloadedMain(
             commit=result.latest_commit,
             commit_url=result.commit_url,
@@ -166,6 +172,7 @@ def download_main_snapshot(
             sha256=digest.hexdigest(),
             size=total,
             file_count=file_count,
+            file_hashes=file_hashes,
         )
     except HTTPError as exc:
         shutil.rmtree(staging, ignore_errors=True)
