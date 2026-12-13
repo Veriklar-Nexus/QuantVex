@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import json
-import platform
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+from ..platform_utils import get_platform_info
 
 
 class PostUpdateVerificationError(RuntimeError):
@@ -31,12 +32,9 @@ def verify_updated_installation(project_root: Path) -> VerificationResult:
     if not isinstance(manifest, dict) or not isinstance(version, dict) or version.get("product") != "QuantVex":
         raise PostUpdateVerificationError("Updated QuantVex metadata failed validation.")
 
-    windows = platform.system().casefold() == "windows"
-    scripts = "Scripts" if windows else "bin"
-    exe = "python.exe" if windows else "python"
-    uv_exe = "uv.exe" if windows else "uv"
-    python = env / "environment" / ".venv" / scripts / exe
-    uv = env / "tools/uv" / uv_exe
+    runtime = get_platform_info()
+    python = env / "environment" / ".venv" / runtime.scripts_directory / runtime.python_executable
+    uv = env / "tools/uv" / runtime.uv_executable
     lock = env / manifest.get("dependency_lock", "")
     if not python.is_file() or not uv.is_file() or not lock.is_file():
         raise PostUpdateVerificationError("The updated project runtime, uv tool, or dependency lockfile is missing.")
@@ -48,6 +46,10 @@ def verify_updated_installation(project_root: Path) -> VerificationResult:
         raise PostUpdateVerificationError("Could not verify the updated runtime and packages.") from exc
     expected_python = manifest.get("python_version")
     expected_uv = manifest.get("uv_version")
+    if not isinstance(expected_python, str) or not expected_python:
+        raise PostUpdateVerificationError("The updated Python version requirement is missing or invalid.")
+    if not isinstance(expected_uv, str) or not expected_uv:
+        raise PostUpdateVerificationError("The updated uv version requirement is missing or invalid.")
     actual_python = py.stdout.strip()
     actual_uv = uv_result.stdout.strip()
     if py.returncode != 0 or actual_python != expected_python:

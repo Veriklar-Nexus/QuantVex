@@ -98,7 +98,7 @@ class UpdateCLITests(unittest.TestCase):
                 return_value=SimpleNamespace(main=result),
             ), patch(
                 "core.control_center.update.orchestrator.run_main_update"
-            ) as run_update, patch.object(cli, "_read_update_selection_key", return_value="\x1b"):
+            ), patch.object(cli, "_read_update_selection_key", return_value="\x1b"):
                 output = io.StringIO()
                 with redirect_stdout(output):
                     code = cli._check_main_updates()
@@ -162,15 +162,32 @@ class UpdateCLITests(unittest.TestCase):
         with patch.object(cli.sys, "stdout", terminal):
             cli._clear_update_selection()
         self.assertEqual(terminal.getvalue(), "\r\x1b[4A\x1b[J")
+        terminal = TerminalBuffer()
+        with patch.object(cli.sys, "stdout", terminal):
+            cli._clear_update_selection(5)
+        self.assertEqual(terminal.getvalue(), "\r\x1b[5A\x1b[J")
+
+    def test_invalid_channel_selection_clears_the_entire_expanded_menu(self):
+        class TerminalBuffer(io.StringIO):
+            def isatty(self):
+                return True
+
+        terminal = TerminalBuffer()
+        with patch.object(cli.sys, "stdout", terminal), patch.object(
+            cli, "_read_update_selection_key", side_effect=["9", "\x1b"]
+        ):
+            selected = cli._select_update_channel()
+        self.assertIsNone(selected)
+        self.assertIn("\r\x1b[5A\x1b[J", terminal.getvalue())
 
     def test_enter_has_no_effect_and_keeps_menu_open(self):
-        with patch.object(cli, "_read_update_selection_key", side_effect=["\r", "2"]):
-            with tempfile.TemporaryDirectory() as temp:
-                root = Path(temp)
-                with patch.object(cli, "ROOT", root), patch.object(
-                    cli, "_check_main_updates", return_value=0
-                ) as check:
-                    code, output = self.run_update([])
+        with (
+            patch.object(cli, "_read_update_selection_key", side_effect=["\r", "2"]),
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(cli, "ROOT", Path(temp)),
+            patch.object(cli, "_check_main_updates", return_value=0) as check,
+        ):
+            code, output = self.run_update([])
         self.assertEqual(code, 0)
         self.assertIn("Select channel [1/2]:", output)
         check.assert_called_once_with()

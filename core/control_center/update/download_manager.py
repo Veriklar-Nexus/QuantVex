@@ -4,20 +4,21 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import platform
 import re
 import shutil
 import stat
 import tarfile
 import tempfile
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Any, Callable
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
+from ..platform_utils import get_platform_info
 from .release_checker import ReleaseAsset, ReleaseCheckResult
 
 USER_AGENT = "QuantVex-Download-Manager"
@@ -62,16 +63,15 @@ class DownloadedRelease:
 
 def current_platform_key() -> str:
     """Return the QuantVex manifest platform key for the current host."""
-    system = platform.system().casefold()
-    machine = platform.machine().casefold()
-    system_names = {"windows": "windows", "linux": "linux", "darwin": "macos"}
-    machine_names = {"amd64": "x86_64", "x64": "x86_64", "aarch64": "arm64"}
-    if system not in system_names:
-        raise DownloadError(f"Unsupported operating system for QuantVex updates: {system or 'unknown'}.")
-    architecture = machine_names.get(machine, machine)
-    if architecture not in {"x86_64", "arm64"}:
-        raise DownloadError(f"Unsupported architecture for QuantVex updates: {architecture or 'unknown'}.")
-    return f"{system_names[system]}-{architecture}"
+    try:
+        info = get_platform_info()
+    except ValueError as exc:
+        raise DownloadError(f"Unsupported host for QuantVex updates: {exc}") from exc
+    if info.architecture not in {"x86_64", "arm64"}:
+        raise DownloadError(
+            f"Unsupported architecture for QuantVex updates: {info.architecture or 'unknown'}."
+        )
+    return info.platform_key
 
 
 def expected_asset_name(version: str, platform_key: str) -> str:
@@ -114,10 +114,12 @@ def _validate_manifest_path(path: Any) -> str:
     return normalized
 
 
-def _read_manifest_from_zip(archive: zipfile.ZipFile) -> tuple[bytes, dict[str, int]]:
+def _read_manifest_from_zip(archive: zipfile.ZipFile) -> tuple[bytes, dict[str, int], bytes]:
     entries: dict[str, int] = {}
     seen: set[str] = set()
     manifest_bytes: bytes | None = None
+    version_bytes: bytes | None = None
+    version_path = "core/control_center/app/version.json"
     infos = archive.infolist()
     if len(infos) > MAX_ARCHIVE_ENTRIES:
         raise DownloadError("The release archive contains too many entries.")
@@ -141,17 +143,29 @@ def _read_manifest_from_zip(archive: zipfile.ZipFile) -> tuple[bytes, dict[str, 
                 manifest_bytes = stream.read(MAX_MANIFEST_SIZE + 1)
             if len(manifest_bytes) > MAX_MANIFEST_SIZE:
                 raise DownloadError("The release manifest is larger than the permitted size.")
+        elif name == version_path:
+            if info.file_size > MAX_VERSION_METADATA_SIZE:
+                raise DownloadError("The packaged product version metadata is too large.")
+            with archive.open(info, "r") as stream:
+                version_bytes = stream.read(MAX_VERSION_METADATA_SIZE + 1)
+            if len(version_bytes) > MAX_VERSION_METADATA_SIZE:
+                raise DownloadError("The packaged product version metadata is too large.")
+            entries[name] = info.file_size
         else:
             entries[name] = info.file_size
     if manifest_bytes is None:
         raise DownloadError("The release package does not contain update_manifest.json at its root.")
-    return manifest_bytes, entries
+    if version_bytes is None:
+        raise DownloadError("The package does not contain readable QuantVex version metadata.")
+    return manifest_bytes, entries, version_bytes
 
 
-def _read_manifest_from_tar(archive: tarfile.TarFile) -> tuple[bytes, dict[str, int]]:
+def _read_manifest_from_tar(archive: tarfile.TarFile) -> tuple[bytes, dict[str, int], bytes]:
     entries: dict[str, int] = {}
     seen: set[str] = set()
     manifest_bytes: bytes | None = None
+    version_bytes: bytes | None = None
+    version_path = "core/control_center/app/version.json"
     entry_count = 0
     for member in archive:
         entry_count += 1
@@ -176,11 +190,24 @@ def _read_manifest_from_tar(archive: tarfile.TarFile) -> tuple[bytes, dict[str, 
                 manifest_bytes = stream.read(MAX_MANIFEST_SIZE + 1)
             if len(manifest_bytes) > MAX_MANIFEST_SIZE:
                 raise DownloadError("The release manifest is larger than the permitted size.")
+        elif name == version_path:
+            if member.size > MAX_VERSION_METADATA_SIZE:
+                raise DownloadError("The packaged product version metadata is too large.")
+            stream = archive.extractfile(member)
+            if stream is None:
+                raise DownloadError("The packaged product version metadata cannot be read.")
+            with stream:
+                version_bytes = stream.read(MAX_VERSION_METADATA_SIZE + 1)
+            if len(version_bytes) > MAX_VERSION_METADATA_SIZE:
+                raise DownloadError("The packaged product version metadata is too large.")
+            entries[name] = member.size
         else:
             entries[name] = member.size
     if manifest_bytes is None:
         raise DownloadError("The release package does not contain update_manifest.json at its root.")
-    return manifest_bytes, entries
+    if version_bytes is None:
+        raise DownloadError("The package does not contain readable QuantVex version metadata.")
+    return manifest_bytes, entries, version_bytes
 
 
 def _validate_package_archive(
@@ -192,10 +219,10 @@ def _validate_package_archive(
     try:
         if package_path.name.endswith(".zip"):
             with zipfile.ZipFile(package_path, "r") as archive:
-                manifest_bytes, archive_files = _read_manifest_from_zip(archive)
+                manifest_bytes, archive_files, version_bytes = _read_manifest_from_zip(archive)
         elif package_path.name.endswith(".tar.gz"):
             with tarfile.open(package_path, "r:gz") as archive:
-                manifest_bytes, archive_files = _read_manifest_from_tar(archive)
+                manifest_bytes, archive_files, version_bytes = _read_manifest_from_tar(archive)
         else:
             raise DownloadError("The release package has an unsupported archive format.")
     except (OSError, zipfile.BadZipFile, tarfile.TarError, EOFError) as exc:
@@ -256,38 +283,16 @@ def _validate_package_archive(
         if archive_files[path] != expected_size:
             raise DownloadError(f"The release archive size does not match its manifest for {path}.")
 
-    _validate_product_version_metadata(package_path, expected_version=expected_version)
+    _validate_product_version_metadata(version_bytes, expected_version=expected_version)
     return manifest
 
 
 def _validate_product_version_metadata(
-    package_path: Path,
+    content: bytes,
     *,
     expected_version: str,
 ) -> None:
-    """Confirm the packaged product metadata identifies this exact release."""
-    version_path = "core/control_center/app/version.json"
-    try:
-        if package_path.name.endswith(".zip"):
-            with zipfile.ZipFile(package_path, "r") as archive:
-                info = archive.getinfo(version_path)
-                if info.file_size > MAX_VERSION_METADATA_SIZE:
-                    raise DownloadError("The packaged product version metadata is too large.")
-                with archive.open(info, "r") as stream:
-                    content = stream.read(MAX_VERSION_METADATA_SIZE + 1)
-        else:
-            with tarfile.open(package_path, "r:gz") as archive:
-                member = archive.getmember(version_path)
-                if member.size > MAX_VERSION_METADATA_SIZE:
-                    raise DownloadError("The packaged product version metadata is too large.")
-                stream = archive.extractfile(member)
-                if stream is None:
-                    raise DownloadError("The packaged product version metadata cannot be read.")
-                with stream:
-                    content = stream.read(MAX_VERSION_METADATA_SIZE + 1)
-    except (OSError, KeyError, zipfile.BadZipFile, tarfile.TarError, EOFError) as exc:
-        raise DownloadError("The package does not contain readable QuantVex version metadata.") from exc
-
+    """Confirm the already-read product metadata identifies this exact release."""
     if len(content) > MAX_VERSION_METADATA_SIZE:
         raise DownloadError("The packaged product version metadata is too large.")
     try:
@@ -351,6 +356,10 @@ def download_release(
     """Download one exact platform package into project-local temp and verify it."""
     selected_platform = platform_key or current_platform_key()
     asset = _select_asset(release, selected_platform)
+    digest = asset.digest
+    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
+        raise DownloadError("GitHub has not supplied a valid SHA-256 digest for the release package.")
+    expected_digest = digest.partition(":")[2].casefold()
     try:
         root = Path(project_root).resolve(strict=True)
     except OSError as exc:
@@ -378,7 +387,6 @@ def download_release(
     except OSError as exc:
         raise DownloadError("The unique update staging directory cannot be created.") from exc
     package_path = staging_directory / asset.name
-    expected_digest = asset.digest.split(":", 1)[1].casefold()
     hasher = hashlib.sha256()
     downloaded = 0
     request = Request(

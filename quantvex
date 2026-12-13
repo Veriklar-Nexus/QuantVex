@@ -1,10 +1,18 @@
 #!/bin/sh
-# Internal POSIX project-root entry point.
+# Strict project-local entry point. Never fall back to another installation.
 set -eu
-ROOT=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
-LAUNCHER="$ROOT/core/launcher/posix/quantvex"
-if [ ! -f "$LAUNCHER" ]; then
-  printf '%s\n' 'QuantVex POSIX launcher is missing: core/launcher/posix/quantvex' >&2
+SEARCH_DIR=$(pwd -P)
+PROJECT_ROOT=
+while :; do
+  if [ -f "$SEARCH_DIR/quantvex" ] && [ -f "$SEARCH_DIR/core/launcher/posix/quantvex" ]; then
+    PROJECT_ROOT=$SEARCH_DIR
+    break
+  fi
+  [ "$SEARCH_DIR" = / ] && break
+  SEARCH_DIR=$(dirname "$SEARCH_DIR")
+done
+if [ -z "$PROJECT_ROOT" ]; then
+  printf '%s\n' 'QuantVex could not identify a project from the current directory.' 'Open a terminal inside the QuantVex project you want to use, then retry.' >&2
   exit 2
 fi
-exec sh "$LAUNCHER" "$@"
+exec sh "$PROJECT_ROOT/core/launcher/posix/quantvex" "$@"

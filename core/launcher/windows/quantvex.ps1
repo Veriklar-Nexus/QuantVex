@@ -7,24 +7,86 @@ $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $envRoot = Join-Path $root 'essentials\runtime'
 $bootstrap = Join-Path $envRoot 'bootstrap.ps1'
 $cli = Join-Path $root 'core\control_center\core\cli\main.py'
-$python = Join-Path $envRoot 'environment\.venv\Scripts\python.exe'
 $statePath = Join-Path $envRoot 'state\environment.json'
+# Resolve the interpreter from this project's verified environment state first.
+# The bootstrap path is used only when no valid state record exists yet.
+$python = Join-Path $envRoot 'environment\.venv\Scripts\python.exe'
+if (Test-Path -LiteralPath $statePath -PathType Leaf) {
+    try {
+        $savedState = Get-Content -LiteralPath $statePath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $venvRelative = [string]$savedState.venv
+        if ([string]::IsNullOrWhiteSpace($venvRelative) -or [IO.Path]::IsPathRooted($venvRelative)) {
+            throw 'Environment state does not contain a project-relative virtual environment.'
+        }
+        $venvDirectory = [IO.Path]::GetFullPath((Join-Path $root $venvRelative))
+        $environmentPrefix = [IO.Path]::GetFullPath($envRoot).TrimEnd('\') + '\'
+        if (-not $venvDirectory.StartsWith($environmentPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Environment state points outside this project runtime.'
+        }
+        $python = Join-Path $venvDirectory 'Scripts\python.exe'
+    } catch {
+        # Keep the project-local bootstrap default; readiness validation reports invalid state.
+    }
+}
+$currentDirectory = [IO.Path]::GetFullPath((Get-Location).ProviderPath)
+$rootPrefix = $root.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+if (-not [string]::Equals($currentDirectory, $root, [StringComparison]::OrdinalIgnoreCase) -and
+    -not $currentDirectory.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    Write-Host 'QuantVex can only run from within its own project directory.'
+    exit 2
+}
 $commandName = if ($args.Count -gt 0) { [string]$args[0] } else { 'help' }
 
-# Developer-only maintenance command. When its developer utility is absent,
-# let normal command validation report it as an unknown command.
-if ($commandName -eq 'reset_setup') {
-    $devCli = Join-Path $root 'dev\cli'
-    $resetScript = Join-Path $devCli 'reset_setup.ps1'
-    if ((Test-Path -LiteralPath $devCli -PathType Container) -and
-        (Test-Path -LiteralPath $resetScript -PathType Leaf)) {
-        $resetArgs = @($args | Select-Object -Skip 1)
-        & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $resetScript @resetArgs
-        exit $LASTEXITCODE
+# The local-only root dev/ directory is the Super Admin privilege marker.
+# Route privileged utilities before normal identity recovery: reset_setup must
+# be able to clear registration data without the launcher recreating it first.
+if (Test-Path -LiteralPath (Join-Path $root 'dev') -PathType Container) {
+    if ($commandName -eq 'reset_setup') {
+        $resetScript = Join-Path $root 'dev\cli\reset_setup.ps1'
+        if (Test-Path -LiteralPath $resetScript -PathType Leaf) {
+            $resetArgs = @($args | Select-Object -Skip 1)
+            & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $resetScript @resetArgs
+            exit $LASTEXITCODE
+        }
     }
 }
 
-$validCommands = @('help', 'version', 'setup', 'status', 'start', 'doctor', 'update')
+# Normal startup reuses the saved platform profile. OS/architecture detection
+# is reserved for first setup and targeted identity recovery.
+$identityValid = $false
+$systemInfoPath = Join-Path $root 'data\registration\system_info.json'
+$registrationPath = Join-Path $root 'data\registration\registration.json'
+try {
+    $profile = Get-Content -LiteralPath $systemInfoPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    $registration = Get-Content -LiteralPath $registrationPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    $platformOS = [string]$profile.data.os
+    $platformArchitecture = [string]$profile.data.architecture
+    $platform = [string]$profile.data.platform
+    $savedRoot = [IO.Path]::GetFullPath([string]$registration.project_location)
+    $identityValid = (
+        $profile.schema_version -eq 1 -and
+        $profile.status -eq 'success' -and
+        $profile.stage -eq 'system_detection' -and
+        $platformOS -eq 'windows' -and
+        $platformArchitecture -in @('x86_64', 'arm64') -and
+        $platform -eq "$platformOS-$platformArchitecture" -and
+        $registration.schema_version -eq 1 -and
+        [Guid]::TryParse([string]$registration.project_id, [ref]([Guid]::Empty)) -and
+        [string]::Equals($savedRoot, $root, [StringComparison]::OrdinalIgnoreCase)
+    )
+} catch {
+    $identityValid = $false
+}
+if (-not $identityValid) {
+    $identityHelper = Join-Path $root 'core\launcher\identity\ensure_identity.ps1'
+    if (-not (Test-Path -LiteralPath $identityHelper -PathType Leaf)) {
+        Write-Host 'QuantVex project identity helper is missing.'
+        exit 2
+    }
+    & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $identityHelper -ProjectRoot $root
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+$validCommands = @('help', 'version', 'setup', 'start', 'doctor', 'update')
 
 function Write-QVUnknownCommand {
     Write-Host "Oops! I couldn't recognize that command."
@@ -42,7 +104,6 @@ function Write-QVNativeDoctor {
         @{ Path = (Join-Path $root 'core\control_center\system\setup\setup.ps1'); Label = 'System setup orchestrator' },
         @{ Path = (Join-Path $root 'core\control_center\system\setup\system_detection\system_detection.psm1'); Label = 'System detection module' },
         @{ Path = (Join-Path $root 'core\control_center\system\setup\project_detection\project_registration.psm1'); Label = 'Project registration module' },
-        @{ Path = (Join-Path $root 'core\control_center\system\setup\project_detection\cli_registration.psm1'); Label = 'CLI registration module' },
         @{ Path = (Join-Path $root 'core\control_center\system\validation\validators.psm1'); Label = 'System validation module' },
         @{ Path = (Join-Path $envRoot 'validation\tools\executable_version.psm1'); Label = 'Executable version validator' },
         @{ Path = (Join-Path $envRoot 'validation\python\python_runtime.psm1'); Label = 'Python runtime validator' },
@@ -111,18 +172,13 @@ if ($commandName -in @('help', '--help', '-h')) {
     Write-Host '  quantvex setup      Prepare or repair the project environment.'
     Write-Host '  quantvex start      Start QuantVex.'
     Write-Host '  quantvex doctor     Diagnose Setup readiness and issues.'
-    Write-Host '  quantvex update     Choose Stable or Main and check for updates.'
+    Write-Host '  quantvex update     Choose Release or Main and check for updates.'
     exit 0
 }
 
 if ($commandName -eq 'setup') {
-    # Refresh host, project and user-level CLI registration on every Setup run.
-    # A healthy runtime can then return without repeating bootstrap work.
-    $setupOrchestrator = Join-Path $root 'core\control_center\system\setup\setup.ps1'
-    if (-not (Test-Path -LiteralPath $setupOrchestrator -PathType Leaf)) { throw 'QuantVex setup orchestrator is missing.' }
-    & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $setupOrchestrator
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
+    # First test whether an existing installation is already healthy. This
+    # check is read-only and must run before any Setup progress is displayed.
     if ((Test-Path -LiteralPath $python -PathType Leaf) -and
         (Test-Path -LiteralPath $cli -PathType Leaf)) {
         try {
@@ -132,6 +188,14 @@ if ($commandName -eq 'setup') {
             # An unusable or incomplete runtime falls through to Setup recovery.
         }
     }
+
+    Write-Host "Let's get QuantVex ready..." -ForegroundColor Cyan
+    # Identity and registration are refreshed only when Setup must prepare
+    # or recover the installation, never on the healthy fast path.
+    $setupOrchestrator = Join-Path $root 'core\control_center\system\setup\setup.ps1'
+    if (-not (Test-Path -LiteralPath $setupOrchestrator -PathType Leaf)) { throw 'QuantVex setup orchestrator is missing.' }
+    & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $setupOrchestrator
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     if (-not (Test-Path -LiteralPath $bootstrap -PathType Leaf)) { throw 'QuantVex bootstrap is missing.' }
     & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $bootstrap

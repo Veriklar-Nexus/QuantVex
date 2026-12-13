@@ -14,14 +14,14 @@ The current alpha provides:
 - Platform detection and project registration.
 - A project-managed Python environment and pinned tooling.
 - Environment setup and verification.
-- CLI commands for version information, status checks and diagnostics.
-- Read-only checks for available updates on the Release and Main channels.
+- CLI commands for version information and setup diagnostics.
+- Release-channel availability checks and a Main-channel update workflow that validates, applies and verifies the selected commit.
 
 The interactive AI-agent experience, model connectivity and full application runtime are not yet available. QuantVex should not be treated as a stable or production-ready product.
 
 ## Project status
 
-**Current version:** `0.0.2-alpha1`
+**Current version:** `0.0.3-alpha1`
 
 **Release stage:** Alpha
 

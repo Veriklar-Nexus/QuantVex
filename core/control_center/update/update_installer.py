@@ -6,17 +6,17 @@ back files already replaced if the process or machine stops mid-install.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
-import platform
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
+from ..platform_utils import get_platform_info
+from .hashing import sha256_file
 from .main_download_manager import DownloadedMain
 
 PROTECTED_TOP_LEVEL = {".git", "dev", "data"}
@@ -118,11 +118,9 @@ def _validate_pins(source: Path, root: Path) -> tuple[str, str, Path]:
             "Pinned Python runtime replacement is not yet implemented; no project files were changed."
         )
     env = root / "essentials/runtime"
-    scripts = "Scripts" if platform.system().casefold() == "windows" else "bin"
-    uv_name = "uv.exe" if platform.system().casefold() == "windows" else "uv"
-    python_name = "python.exe" if platform.system().casefold() == "windows" else "python"
-    uv = env / "tools/uv" / uv_name
-    venv_python = env / "environment" / ".venv" / scripts / python_name
+    runtime = get_platform_info()
+    uv = env / "tools/uv" / runtime.uv_executable
+    venv_python = env / "environment" / ".venv" / runtime.scripts_directory / runtime.python_executable
     if not uv.is_file() or not venv_python.is_file():
         raise UpdateInstallError("The project-local Python environment or uv tool is missing; run QuantVex setup first.")
     try:
@@ -154,21 +152,22 @@ def install_main_update(
     if not (source / "core/control_center/core/cli/main.py").is_file():
         raise UpdateInstallError("The staged Main snapshot is missing the QuantVex application entry point.")
 
+    # Verify the staged snapshot once and retain its file inventory for planning.
+    # Every file, including protected files, remains covered by the downloaded hashes.
     staged_hashes: dict[str, str] = {}
+    staged_files: list[tuple[Path, str]] = []
     for candidate in source.rglob("*"):
         if candidate.is_symlink():
             raise UpdateInstallError("The staged source contains a symbolic link; refusing installation.")
-        if candidate.is_file():
-            relative = _relative(candidate, source)
-            digest = hashlib.sha256()
-            with candidate.open("rb") as stream:
-                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                    digest.update(chunk)
-            staged_hashes[relative] = digest.hexdigest()
+        if not candidate.is_file():
+            continue
+        relative = _relative(candidate, source)
+        staged_hashes[relative] = sha256_file(candidate)
+        staged_files.append((candidate, relative))
     if staged_hashes != download.file_hashes:
         raise UpdateInstallError("The staged Main source changed after download verification; refusing installation.")
 
-    python_version, uv_version, lock_source = _validate_pins(source, root)
+    python_version, uv_version, _ = _validate_pins(source, root)
     from .revision_state import RevisionStateError, load_revision_state, local_changes
 
     try:
@@ -188,16 +187,11 @@ def install_main_update(
             + ", ".join(critical_changes)
             + ". No project files were changed."
         )
-    # Modified files are retained rather than overwritten. The snapshot itself is
-    # downloaded separately, so the user's existing worktree remains available.
+
+    # Build the install plan from the verified inventory without walking the tree again.
     preserved: list[str] = []
     install_plan: list[tuple[Path, Path, str]] = []
-    for candidate in source.rglob("*"):
-        if candidate.is_symlink():
-            raise UpdateInstallError("The staged source contains a symbolic link; refusing installation.")
-        if not candidate.is_file():
-            continue
-        relative = _relative(candidate, source)
+    for candidate, relative in staged_files:
         if _is_protected(relative):
             continue
         destination = root / Path(*relative.split("/"))
@@ -226,9 +220,9 @@ def install_main_update(
             if temporary.exists():
                 temporary.unlink()
             shutil.copy2(candidate, temporary)
-            source_hash = hashlib.sha256(candidate.read_bytes()).digest()
-            staged_hash = hashlib.sha256(temporary.read_bytes()).digest()
-            if source_hash != staged_hash:
+            expected_hash = staged_hashes[relative]
+            staged_hash = sha256_file(temporary)
+            if expected_hash != staged_hash:
                 raise UpdateInstallError(f"Staged copy verification failed for {relative}.")
             prepared.append((temporary, destination, relative))
         if progress:
@@ -247,11 +241,9 @@ def install_main_update(
 
     # Sync dependencies only after the new source and lockfile are in place.
     env = root / "essentials/runtime"
-    scripts = "Scripts" if platform.system().casefold() == "windows" else "bin"
-    uv_name = "uv.exe" if platform.system().casefold() == "windows" else "uv"
-    python_name = "python.exe" if platform.system().casefold() == "windows" else "python"
-    uv = env / "tools/uv" / uv_name
-    venv_python = env / "environment" / ".venv" / scripts / python_name
+    runtime = get_platform_info()
+    uv = env / "tools/uv" / runtime.uv_executable
+    venv_python = env / "environment" / ".venv" / runtime.scripts_directory / runtime.python_executable
     manifest = _read_json(source / "essentials/runtime/manifests/bootstrap_manifest.json", "environment manifest")
     lock_target = env / manifest["dependency_lock"]
     if not lock_target.is_file():

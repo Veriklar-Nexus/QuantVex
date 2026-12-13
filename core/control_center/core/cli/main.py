@@ -16,15 +16,17 @@ from pathlib import Path
 
 # Keep CLI symbols and user text portable across Windows console code pages.
 for _stream in (sys.stdout, sys.stderr):
-    if hasattr(_stream, "reconfigure"):
-        _stream.reconfigure(encoding="utf-8", errors="replace")
+    _reconfigure = getattr(_stream, "reconfigure", None)
+    if callable(_reconfigure):
+        _reconfigure(encoding="utf-8", errors="replace")
 
 CLI_FILE = Path(__file__).resolve()
 ROOT = CLI_FILE.parents[4]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.control_center.validation.validators import (  # noqa: E402
+from core.control_center.platform_utils import get_platform_info
+from core.control_center.validation.validators import (
     validate_environment_manifest,
     validate_environment_state,
     validate_locked_packages,
@@ -36,7 +38,7 @@ ENV = ROOT / "essentials" / "runtime"
 STATE_FILE = ENV / "state" / "environment.json"
 MANIFEST_FILE = ENV / "manifests" / "bootstrap_manifest.json"
 VERSION_FILE = ROOT / "core" / "control_center" / "app" / "version.json"
-VALID_COMMANDS = ("help", "version", "setup", "status", "start", "doctor", "update")
+VALID_COMMANDS = ("help", "version", "setup", "start", "doctor", "update")
 
 
 def experience(message: str = "", *, good: bool | None = None) -> None:
@@ -129,13 +131,10 @@ def local_uv_environment(*, create_directories: bool = True) -> dict[str, str]:
 
 
 def paths() -> dict[str, Path]:
-    windows = platform.system().casefold() == "windows"
-    scripts = "Scripts" if windows else "bin"
-    python_name = "python.exe" if windows else "python"
-    uv_name = "uv.exe" if windows else "uv"
+    runtime = get_platform_info()
     return {
-        "python": ENV / "environment" / ".venv" / scripts / python_name,
-        "uv": ENV / "tools" / "uv" / uv_name,
+        "python": ENV / "environment" / ".venv" / runtime.scripts_directory / runtime.python_executable,
+        "uv": ENV / "tools" / "uv" / runtime.uv_executable,
         "lock": ENV / "manifests" / "application-requirements.lock",
     }
 
@@ -150,12 +149,7 @@ def run_command(
 
 
 def platform_key() -> str:
-    system = platform.system().casefold()
-    machine = platform.machine().casefold()
-    aliases = {"amd64": "x86_64", "x64": "x86_64", "aarch64": "arm64"}
-    machine = aliases.get(machine, machine)
-    systems = {"windows": "windows", "linux": "linux", "darwin": "macos"}
-    return f"{systems.get(system, system)}-{machine}"
+    return get_platform_info().platform_key
 
 
 def load_project_registration() -> dict:
@@ -209,6 +203,13 @@ def current_execution_environment() -> str:
     return "native"
 
 
+def current_os_name() -> str:
+    """Return the operating-system name used by saved system identity."""
+    return {"windows": "windows", "linux": "linux", "darwin": "macos"}.get(
+        platform.system().casefold(), ""
+    )
+
+
 def check_session_environment() -> tuple[bool, str]:
     """Run the read-only basic environment validators without changing project files."""
     try:
@@ -216,7 +217,7 @@ def check_session_environment() -> tuple[bool, str]:
         manifest = load_manifest()
         version = load_version()
         system_info_path = ROOT / "data" / "registration" / "system_info.json"
-        expected_os = {"windows": "windows", "linux": "linux", "darwin": "macos"}.get(platform.system().casefold())
+        expected_os = current_os_name()
         system_info_valid, _, system_info_reason = validate_system_info(
             system_info_path,
             expected_os=expected_os or "",
@@ -228,7 +229,6 @@ def check_session_environment() -> tuple[bool, str]:
             return False, system_info_reason
         locations = paths()
         lock = locations["lock"]
-        lock_stat = lock.stat()
         packages_ready, packages_reason = check_locked_packages(lock)
         if not packages_ready:
             return False, packages_reason
@@ -292,23 +292,27 @@ def run_setup() -> int:
 
 def inspect() -> tuple[list[tuple[str, bool, str]], dict | None]:
     checks: list[tuple[str, bool, str]] = []
-    # Status and Start must share the same authoritative readiness gate.
-    readiness_ok, readiness_reason = check_session_environment()
+    # Doctor builds the same readiness result from its diagnostic checks below.
+    readiness_ok = True
+    readiness_reason = ""
     try:
         manifest = load_manifest()
         checks.append(("Pinned environment manifest", True, str(MANIFEST_FILE)))
     except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
         manifest = None
+        readiness_reason = str(exc) or "The pinned environment configuration is missing or invalid."
         checks.append(("Pinned environment manifest", False, str(exc)))
 
+    registration = None
     try:
-        load_project_registration()
+        registration = load_project_registration()
         checks.append(("Project registration", True, "Project registration is valid."))
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        readiness_reason = "Project environment registration is missing, invalid, or outdated."
         checks.append(("Project registration", False, "Project registration is missing, invalid, or belongs to another location."))
 
     system_info_path = ROOT / "data" / "registration" / "system_info.json"
-    expected_os = {"windows": "windows", "linux": "linux", "darwin": "macos"}.get(platform.system().casefold())
+    expected_os = current_os_name()
     system_info_ok, _, system_info_reason = validate_system_info(
         system_info_path,
         expected_os=expected_os or "",
@@ -340,7 +344,8 @@ def inspect() -> tuple[list[tuple[str, bool, str]], dict | None]:
 
     state = None
     try:
-        registration = load_project_registration()
+        if registration is None:
+            raise ValueError("Project registration is unavailable.")
         version = load_version()
         state_ok, state, state_reason = validate_environment_state(
             STATE_FILE,
@@ -371,10 +376,37 @@ def inspect() -> tuple[list[tuple[str, bool, str]], dict | None]:
         expected_uv = f"uv {manifest.get('uv_version')}" if manifest else None
         uv_probe = run_command([str(locations["uv"]), "--version"], create_local_paths=False)
         actual_uv = uv_probe.stdout.strip()
-        checks.append(("Pinned uv version", uv_probe.returncode == 0 and actual_uv.startswith(expected_uv or "\0"),
+        checks.append(("Pinned uv version", uv_probe.returncode == 0 and expected_uv is not None and actual_uv.startswith(expected_uv),
                        f"Expected {expected_uv}; found {actual_uv}"))
     else:
         checks.append(("Pinned uv version", False, "Project-local uv is missing."))
+
+    readiness_checks = {label: passed for label, passed, _ in checks}
+    required_readiness_checks = (
+        "Pinned environment manifest",
+        "Project registration",
+        "Saved system identification",
+        "Project virtual environment",
+        "Project-local uv",
+        "Dependency lockfile",
+        "Pinned package versions",
+        "Installed package consistency",
+        "Environment verification record",
+        "Python runtime version",
+        "Pinned uv version",
+    )
+    readiness_ok = all(readiness_checks.get(label, False) for label in required_readiness_checks)
+    expected_venv = (ENV / "environment" / ".venv").resolve()
+    expected_base = (ENV / "python").resolve()
+    runtime_identity_ok = (
+        Path(sys.prefix).resolve() == expected_venv
+        and Path(sys.base_prefix).resolve().is_relative_to(expected_base)
+        and manifest is not None
+        and f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}" == manifest.get("python_version")
+    )
+    readiness_ok = readiness_ok and runtime_identity_ok
+    if not readiness_ok and not readiness_reason:
+        readiness_reason = "Project environment identity or pinned configuration has changed."
 
     checks.append((
         "Environment and pinned package readiness",
@@ -382,30 +414,6 @@ def inspect() -> tuple[list[tuple[str, bool, str]], dict | None]:
         readiness_reason or "Environment identity and all locked package versions are verified.",
     ))
     return checks, state
-
-
-def show_status() -> int:
-    checks, state = inspect()
-    heading = "System status"
-    print(f"\nQuantVex - {heading}\n")
-    for label, passed, detail in checks:
-        experience(f"{label}: {'Verified' if passed else 'Needs attention'}", good=passed)
-        if not passed:
-            print(f"      {detail}")
-    environment_ready = all(item[1] for item in checks)
-    print()
-    if environment_ready:
-        experience("Environment is ready.", good=True)
-        if state:
-            print(f"      Python: {state.get('python_version', 'unknown')}")
-            print(f"      uv: {state.get('uv_version', 'unknown')}")
-    else:
-        experience("Sorry! QuantVex isn't set up yet.", good=False)
-        print("What you can do: Run 'quantvex setup' to get it ready, then try again.")
-    if environment_ready:
-        experience("QuantVex is ready.", good=True)
-        return 0
-    return 2
 
 
 def show_doctor() -> int:
@@ -482,20 +490,20 @@ def start_quantvex() -> int:
     return subprocess.run([str(python), "-B", "-c", code], cwd=ROOT, check=False).returncode
 
 
-def _clear_update_selection() -> None:
-    """Remove the temporary channel menu from an interactive terminal."""
+def _clear_update_selection(line_count: int = 4) -> None:
+    """Remove the complete temporary channel menu from an interactive terminal."""
     if sys.stdout.isatty():
-        # Return to column 1, move from the prompt to the heading, then clear only the menu.
-        sys.stdout.write("\r\x1b[4A\x1b[J")
+        # Return to column 1, move to the menu heading, then clear the menu.
+        sys.stdout.write(f"\r\x1b[{line_count}A\x1b[J")
         sys.stdout.flush()
 
 
 def _check_main_updates() -> int:
     """Compare the installed Git checkout with the official Main commit."""
-    try:
-        from core.control_center.update.main_checker import MainCheckError
-        from core.control_center.update.orchestrator import check_for_main_updates
+    from core.control_center.update.main_checker import MainCheckError
+    from core.control_center.update.orchestrator import check_for_main_updates
 
+    try:
         result = check_for_main_updates(ROOT).main
     except MainCheckError as exc:
         experience(f"Could not check the QuantVex Main channel: {exc}", good=False)
@@ -559,6 +567,7 @@ def _select_update_channel() -> str | None:
     print("  2. Main     - Latest commit from the public Main branch")
     print("  Press Esc to Exit")
     print("Select channel [1/2]: ", end="", flush=True)
+    menu_line_count = 4
     try:
         while True:
             choice = _read_update_selection_key()
@@ -567,12 +576,13 @@ def _select_update_channel() -> str | None:
             if choice in ("1", "2", "\x1b"):
                 break
             print("\nInvalid selection. Choose 1, 2, or press Esc: ", end="", flush=True)
+            menu_line_count += 1
     except (EOFError, KeyboardInterrupt):
-        _clear_update_selection()
+        _clear_update_selection(menu_line_count)
         print("Update cancelled. Nothing was changed.")
         return None
 
-    _clear_update_selection()
+    _clear_update_selection(menu_line_count)
     if choice == "1":
         return "release"
     if choice == "2":
@@ -612,8 +622,8 @@ def _select_available_update(version_label: str, *, update_action=None) -> int:
 
     try:
         update_action()
-    except Exception as exc:  # noqa: BLE001 - report update failures at the CLI boundary.
-        write_setup_error("\\core\\control_center\\core\\cli\\main.py", exc)
+    except Exception as exc:  # noqa: BLE001 - contain unexpected updater failures so the CLI can log them and return a controlled error.
+        write_setup_error("core/control_center/core/cli/main.py", exc)
         experience("The update could not be completed.", good=False)
         print(f"      {exc}")
         print("      Pre-update backup and automatic rollback are not available yet.")
@@ -624,12 +634,12 @@ def _select_available_update(version_label: str, *, update_action=None) -> int:
 
 def _check_release_updates() -> int:
     """Compare the installed version with the latest official Release."""
-    try:
-        from core.control_center.update.release_checker import (
-            ReleaseCheckError,
-            check_latest_release,
-        )
+    from core.control_center.update.release_checker import (
+        ReleaseCheckError,
+        check_latest_release,
+    )
 
+    try:
         version = load_version()
         result = check_latest_release(version["version"])
     except ReleaseCheckError as exc:
@@ -662,8 +672,6 @@ def handle_update(command_args: list[str]) -> int:
     channel = _select_update_channel()
     if channel is None:
         return 0
-    if channel == "invalid":
-        return 2
     if channel == "main":
         return _check_main_updates()
     return _check_release_updates()
@@ -681,8 +689,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         if command_args == ["--check-session-ready"]:
             return 0
-        if hasattr(sys.stdout, "reconfigure"):
-            sys.stdout.reconfigure(encoding="utf-8")
+        _reconfigure = getattr(sys.stdout, "reconfigure", None)
+        if callable(_reconfigure):
+            _reconfigure(encoding="utf-8")
         print("Hey! QuantVex is already set up.")
         print("✓ Let's get to work!")
         return 0
@@ -699,7 +708,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(
         prog="quantvex",
-        description="Prepare and inspect QuantVex.",
+        description="Prepare and diagnose QuantVex.",
     )
     parser.add_argument(
         "command", nargs="?", default="help",
@@ -731,13 +740,13 @@ Available Commands:
         return show_version()
     if args.command == "setup":
         return run_setup()
-    if args.command == "status":
-        return show_status()
     if args.command == "doctor":
         return show_doctor()
     if args.command == "start":
         return start_quantvex()
-    return 0
+
+    # argparse choices make this unreachable; retain an explicit integer fallback.
+    return 2
 
 
 if __name__ == "__main__":
@@ -746,7 +755,7 @@ if __name__ == "__main__":
     except SystemExit:
         raise
     except Exception as exc:  # noqa: BLE001 - final CLI boundary must log unexpected failures safely.
-        write_setup_error("\\core\\control_center\\core\\cli\\main.py", exc)
-        print("Sorry, there was an issue in \\core\\control_center\\core\\cli\\main.py.", file=sys.stderr)
+        write_setup_error("core/control_center/core/cli/main.py", exc)
+        print("Sorry, there was an issue in core/control_center/core/cli/main.py.", file=sys.stderr)
         print("Detailed error information has been saved to the QuantVex setup log.", file=sys.stderr)
         raise SystemExit(1)

@@ -1,9 +1,9 @@
 ﻿"""Parent controller for the staged QuantVex update workflow."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 from .download_manager import DownloadedRelease, download_release
 from .main_checker import MainCheckResult, check_latest_main

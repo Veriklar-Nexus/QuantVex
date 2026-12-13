@@ -191,6 +191,7 @@ function Invoke-NativeWithSpinner([string]$RunningLabel, [string]$SuccessLabel, 
 }
 
 if (-not (Test-QVExecutableVersion $uvPath ([string]$m.uv_version))) {
+    Write-Host '✓ Pinned runtime tools not found' -ForegroundColor Green
     $archive = Join-Path $downloadRoot ("uv-" + $m.uv_version + "-" + $key + ".zip")
     $stage = Join-Path $tempRoot ("uv-stage-" + [guid]::NewGuid().ToString('N'))
     $partial = "$archive.partial"
@@ -226,6 +227,9 @@ if (-not (Test-QVExecutableVersion $uvPath ([string]$m.uv_version))) {
         if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force }
         if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
     }
+    Write-Host '✓ Tools installed' -ForegroundColor Green
+} else {
+    Write-Host '✓ Pinned runtime tools already installed' -ForegroundColor Green
 }
 
 $pythonVersion = [string]$m.python_version
@@ -236,12 +240,13 @@ try {
     if (Test-QVPythonRuntime $candidatePython $pythonVersion) { $pythonExe = $candidatePython }
 } catch { $pythonExe = $null }
 if (-not $pythonExe) {
+    Write-Host ("✓ Pinned Python $pythonVersion not found") -ForegroundColor Green
     $null = Invoke-NativeWithSpinner "Installing Python $pythonVersion..." "Python $pythonVersion installed" $uvPath @('python', 'install', $pythonVersion)
     $pythonResult = Invoke-Native $uvPath @('python', 'find', $pythonVersion)
     $pythonExe = ($pythonResult | Select-Object -Last 1).ToString().Trim()
     if (-not (Test-QVPythonRuntime $pythonExe $pythonVersion)) { throw "Managed Python runtime validation failed for version $pythonVersion." }
 } else {
-    Write-Host ("✓ Python " + $pythonVersion + " already available") -ForegroundColor Green
+    Write-Host ("✓ Pinned Python " + $pythonVersion + " already installed") -ForegroundColor Green
 }
 
 $lockPath = Join-Path $envRoot ([string]$m.dependency_lock)
@@ -267,7 +272,7 @@ if (-not (Test-QVVirtualEnvironment -PythonPath $venvPython -ExpectedVersion $py
 }
 $dependencyPlan = Get-QVDependencySyncPlan -UvPath $uvPath -PythonPath $venvPython -LockPath $lockPath
 if ($dependencyPlan.NeedsSync) {
-    Invoke-NativeWithSpinner "Synchronizing dependencies..." "Dependencies synchronized" $uvPath @('pip', 'sync', '--python', $venvPython, $lockPath)
+    Invoke-NativeWithSpinner "Installing dependencies..." "Dependencies installed" $uvPath @('pip', 'sync', '--python', $venvPython, $lockPath)
 } else {
     Write-Host '✓ Dependencies already synchronized' -ForegroundColor Green
 }

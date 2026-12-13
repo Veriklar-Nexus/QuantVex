@@ -9,7 +9,10 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from core.control_center.update.main_download_manager import DownloadedMain
-from core.control_center.update.update_installer import UpdateInstallError, install_main_update
+from core.control_center.update.update_installer import (
+    UpdateInstallError,
+    install_main_update,
+)
 
 
 class MainUpdateInstallerTests(unittest.TestCase):
@@ -28,7 +31,7 @@ class MainUpdateInstallerTests(unittest.TestCase):
                     "uv_version": "0.9.0",
                     "dependency_lock": "manifests/application-requirements.lock",
                 }).encode("utf-8"),
-                "essentials/runtime/manifests/application-requirements.lock": b"package==1.0.0\\n",
+                "essentials/runtime/manifests/application-requirements.lock": b"package==1.0.0\n",
             }
             for relative, content in files.items():
                 target = source / relative

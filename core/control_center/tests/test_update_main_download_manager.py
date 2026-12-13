@@ -5,8 +5,9 @@ import io
 import tempfile
 import unittest
 import zipfile
+from dataclasses import replace
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from core.control_center.update.main_checker import MainCheckResult
 from core.control_center.update.main_download_manager import (
@@ -60,7 +61,8 @@ class MainDownloadManagerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             response = FakeResponse(make_archive())
-            result = download_main_snapshot(self.result(), root, opener=Mock(return_value=response))
+            with patch.object(Path, "read_bytes", side_effect=AssertionError("whole-file reads are not allowed")):
+                result = download_main_snapshot(self.result(), root, opener=Mock(return_value=response))
             self.assertEqual(result.commit, self.sha)
             self.assertEqual(result.file_count, 1)
             self.assertTrue((result.source_directory / "core/control_center/core/cli/main.py").is_file())
@@ -88,8 +90,7 @@ class MainDownloadManagerTests(unittest.TestCase):
 
     def test_rejects_invalid_commit_identity(self):
         with tempfile.TemporaryDirectory() as temp:
-            invalid = self.result()
-            invalid = MainCheckResult(**{**invalid.__dict__, "latest_commit": "not-a-sha"})
+            invalid = replace(self.result(), latest_commit="not-a-sha")
             with self.assertRaises(MainDownloadError):
                 download_main_snapshot(invalid, Path(temp), opener=Mock())
 

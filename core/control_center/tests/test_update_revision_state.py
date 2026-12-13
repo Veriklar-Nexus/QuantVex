@@ -1,10 +1,12 @@
 """Offline tests for persistent Main revision tracking."""
 from __future__ import annotations
 
+import hashlib
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from core.control_center.update.revision_state import (
     load_revision_state,
@@ -19,6 +21,8 @@ class RevisionStateTests(unittest.TestCase):
             root = Path(temp)
             write_revision_state(root, "a" * 40, {"core/app.py": "b" * 64})
             state = load_revision_state(root)
+            if state is None:
+                self.fail("Written revision state must be loadable.")
             self.assertEqual(state["commit"], "a" * 40)
             self.assertEqual(state["files"], {"core/app.py": "b" * 64})
 
@@ -33,8 +37,6 @@ class RevisionStateTests(unittest.TestCase):
             self.assertEqual(local_changes(root, state), {"core/app.py"})
 
     def test_clean_files_match_baseline(self):
-        import hashlib
-
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             subprocess.run(["git", "init", str(root)], capture_output=True, check=True)
@@ -43,6 +45,18 @@ class RevisionStateTests(unittest.TestCase):
             target.write_text("clean", encoding="utf-8")
             digest = hashlib.sha256(b"clean").hexdigest()
             self.assertEqual(local_changes(root, {"files": {"core/app.py": digest}}), set())
+
+    def test_large_file_hashing_does_not_use_read_bytes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            subprocess.run(["git", "init", str(root)], capture_output=True, check=True)
+            target = root / "core/large.bin"
+            target.parent.mkdir()
+            content = b"QuantVex streaming hash test" * 100_000
+            target.write_bytes(content)
+            expected = hashlib.sha256(content).hexdigest()
+            with patch.object(Path, "read_bytes", side_effect=AssertionError("whole-file read is not allowed")):
+                self.assertEqual(local_changes(root, {"files": {"core/large.bin": expected}}), set())
 
 
 if __name__ == "__main__":

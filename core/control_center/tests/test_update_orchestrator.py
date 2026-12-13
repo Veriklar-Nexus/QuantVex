@@ -4,24 +4,53 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from core.control_center.update import orchestrator
+from core.control_center.update.main_checker import MainCheckResult
+from core.control_center.update.main_download_manager import DownloadedMain
+from core.control_center.update.post_update_verifier import VerificationResult
+from core.control_center.update.update_installer import InstallResult
 
 
 class MainUpdateOrchestrationTests(unittest.TestCase):
     def test_runs_download_install_verify_then_records_installed_revision(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            downloaded = SimpleNamespace(
+            downloaded = DownloadedMain(
                 commit="b" * 40,
+                commit_url="https://github.com/Veriklar-Nexus/QuantVex/commit/" + "b" * 40,
                 staging_directory=root / "essentials/runtime/temp/update/main/stage",
+                source_directory=root / "essentials/runtime/temp/update/main/stage/source",
+                archive_path=root / "essentials/runtime/temp/update/main/stage/source.zip",
+                sha256="d" * 64,
+                size=128,
+                file_count=1,
                 file_hashes={"core/app.py": "c" * 64},
             )
-            installed = SimpleNamespace(installed_files=1, preserved_local_files=())
-            verified = SimpleNamespace(product_version="0.0.3")
-            main = SimpleNamespace(status="available")
+            installed = InstallResult(
+                commit="b" * 40,
+                installed_files=1,
+                preserved_local_files=(),
+                python_version="3.14.10",
+                uv_version="0.9.0",
+                package_sync_performed=True,
+            )
+            verified = VerificationResult(
+                product_version="0.0.3",
+                python_version="3.14.10",
+                uv_version="0.9.0",
+                package_check_passed=True,
+            )
+            main = MainCheckResult(
+                status="available",
+                current_commit="a" * 40,
+                latest_commit="b" * 40,
+                commit_url="https://github.com/Veriklar-Nexus/QuantVex/commit/" + "b" * 40,
+                commit_message="Test Main update",
+                committed_at=None,
+                working_tree_dirty=False,
+            )
             with (
                 patch.object(orchestrator, "download_selected_main", return_value=downloaded) as download,
                 patch.object(orchestrator, "install_main_update", return_value=installed) as install,

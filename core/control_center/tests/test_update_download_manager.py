@@ -1,11 +1,11 @@
-﻿"""Offline tests for Child 2 of the QuantVex update workflow."""
+"""Offline tests for Child 2 of the QuantVex update workflow."""
 from __future__ import annotations
 
 import hashlib
 import io
 import json
-import tempfile
 import tarfile
+import tempfile
 import unittest
 import zipfile
 from pathlib import Path
@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from core.control_center.update import orchestrator
 from core.control_center.update.download_manager import (
+    DownloadedRelease,
     DownloadError,
     download_release,
     expected_asset_name,
@@ -145,21 +146,32 @@ class DownloadManagerTests(unittest.TestCase):
             latest_version="0.0.2",
             tag_name="v0.0.2",
         )
-        expected = object()
-        with tempfile.TemporaryDirectory() as temporary, patch.object(
-            orchestrator, "download_release", return_value=expected
-        ) as child:
-            result = orchestrator.download_selected_release(
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            expected = DownloadedRelease(
+                version="0.0.2",
+                platform_key="windows-x86_64",
+                asset_name="QuantVex-0.0.2-windows-x86_64.zip",
+                staging_directory=root / "essentials/runtime/temp/update/stage",
+                package_path=root / "essentials/runtime/temp/update/stage/package.zip",
+                sha256="a" * 64,
+                size=128,
+                manifest={"version": "0.0.2"},
+            )
+            with patch.object(
+                orchestrator, "download_release", return_value=expected
+            ) as child:
+                result = orchestrator.download_selected_release(
+                    release,
+                    root,
+                    platform_key="windows-x86_64",
+                )
+            self.assertIs(result, expected)
+            child.assert_called_once_with(
                 release,
-                Path(temporary),
+                root,
                 platform_key="windows-x86_64",
             )
-        self.assertIs(result, expected)
-        child.assert_called_once_with(
-            release,
-            Path(temporary),
-            platform_key="windows-x86_64",
-        )
 
     def test_downloads_and_verifies_linux_tar_gz_package(self):
         version_path = "core/control_center/app/version.json"
@@ -216,8 +228,13 @@ class DownloadManagerTests(unittest.TestCase):
         payload = build_package()
         release, _ = make_release(payload)
         with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaises(DownloadError):
-                download_release(release, Path(temporary), platform_key="linux-x86_64")
+            self.assertRaises(
+                DownloadError,
+                download_release,
+                release,
+                Path(temporary),
+                platform_key="linux-x86_64",
+            )
             self.assertFalse((Path(temporary) / "application").exists())
 
     def test_rejects_missing_or_invalid_github_digest(self):
@@ -237,33 +254,34 @@ class DownloadManagerTests(unittest.TestCase):
             tag_name=release.tag_name,
             assets=(bad_asset,),
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaisesRegex(DownloadError, "SHA-256 digest"):
-                download_release(
-                    release,
-                    Path(temporary),
-                    platform_key="windows-x86_64",
-                    opener=lambda *_args, **_kwargs: self.fail("must reject before downloading"),
-                )
+        with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(DownloadError, "SHA-256 digest"):
+            download_release(
+                release,
+                Path(temporary),
+                platform_key="windows-x86_64",
+                opener=lambda *_args, **_kwargs: self.fail("must reject before downloading"),
+            )
 
     def test_rejects_digest_mismatch_and_cleans_partial_stage(self):
         payload = build_package()
         release, url = make_release(payload, digest="sha256:" + ("0" * 64))
         with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaisesRegex(DownloadError, "SHA-256 integrity"):
-                download_release(
-                    release,
-                    Path(temporary),
-                    platform_key="windows-x86_64",
-                    opener=lambda *_args, **_kwargs: FakeDownloadResponse(payload, url),
-                )
+            self.assertRaisesRegex(
+                DownloadError,
+                "SHA-256 integrity",
+                download_release,
+                release,
+                Path(temporary),
+                platform_key="windows-x86_64",
+                opener=lambda *_args, **_kwargs: FakeDownloadResponse(payload, url),
+            )
             update_temp = Path(temporary) / "essentials" / "runtime" / "temp" / "update"
             self.assertTrue(update_temp.is_dir())
             self.assertEqual(list(update_temp.iterdir()), [])
 
     def test_rejects_untrusted_redirect_host(self):
         payload = build_package()
-        release, url = make_release(payload)
+        release, _ = make_release(payload)
         with tempfile.TemporaryDirectory() as temporary:
             response = FakeDownloadResponse(payload, "https://example.com/asset.zip")
             with self.assertRaisesRegex(DownloadError, "untrusted host"):
@@ -277,40 +295,37 @@ class DownloadManagerTests(unittest.TestCase):
     def test_rejects_incomplete_download(self):
         payload = build_package()
         release, url = make_release(payload, size=len(payload) + 1)
-        with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaisesRegex(DownloadError, "incomplete"):
-                download_release(
-                    release,
-                    Path(temporary),
-                    platform_key="windows-x86_64",
-                    opener=lambda *_args, **_kwargs: FakeDownloadResponse(
-                        payload, url, content_length=str(len(payload) + 1)
-                    ),
-                )
+        with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(DownloadError, "incomplete"):
+            download_release(
+                release,
+                Path(temporary),
+                platform_key="windows-x86_64",
+                opener=lambda *_args, **_kwargs: FakeDownloadResponse(
+                    payload, url, content_length=str(len(payload) + 1)
+                ),
+            )
 
     def test_rejects_archive_path_traversal(self):
         payload = build_package(extra_files={"../outside.txt": b"bad"})
         release, url = make_release(payload)
-        with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaisesRegex(DownloadError, "unsafe relative file path"):
-                download_release(
-                    release,
-                    Path(temporary),
-                    platform_key="windows-x86_64",
-                    opener=lambda *_args, **_kwargs: FakeDownloadResponse(payload, url),
-                )
+        with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(DownloadError, "unsafe relative file path"):
+            download_release(
+                release,
+                Path(temporary),
+                platform_key="windows-x86_64",
+                opener=lambda *_args, **_kwargs: FakeDownloadResponse(payload, url),
+            )
 
     def test_rejects_manifest_targeting_protected_user_data(self):
         payload = build_package(extra_files={"data/private.json": b"private"})
         release, url = make_release(payload)
-        with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaisesRegex(DownloadError, "protected user or local data"):
-                download_release(
-                    release,
-                    Path(temporary),
-                    platform_key="windows-x86_64",
-                    opener=lambda *_args, **_kwargs: FakeDownloadResponse(payload, url),
-                )
+        with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(DownloadError, "protected user or local data"):
+            download_release(
+                release,
+                Path(temporary),
+                platform_key="windows-x86_64",
+                opener=lambda *_args, **_kwargs: FakeDownloadResponse(payload, url),
+            )
 
     def test_rejects_archive_files_not_declared_in_manifest(self):
         payload = build_package(extra_files={"core/extra.txt": b"not-listed"})
@@ -335,51 +350,47 @@ class DownloadManagerTests(unittest.TestCase):
             archive.writestr("update_manifest.json", json.dumps(manifest))
         altered = output.getvalue()
         release, url = make_release(altered)
-        with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaisesRegex(DownloadError, "not declared by its manifest"):
-                download_release(
-                    release,
-                    Path(temporary),
-                    platform_key="windows-x86_64",
-                    opener=lambda *_args, **_kwargs: FakeDownloadResponse(altered, url),
-                )
+        with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(DownloadError, "not declared by its manifest"):
+            download_release(
+                release,
+                Path(temporary),
+                platform_key="windows-x86_64",
+                opener=lambda *_args, **_kwargs: FakeDownloadResponse(altered, url),
+            )
 
     def test_rejects_manifest_version_or_platform_mismatch(self):
         payload = build_package(manifest_overrides={"version": "0.0.3"})
         release, url = make_release(payload)
-        with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaisesRegex(DownloadError, "does not match the selected"):
-                download_release(
-                    release,
-                    Path(temporary),
-                    platform_key="windows-x86_64",
-                    opener=lambda *_args, **_kwargs: FakeDownloadResponse(payload, url),
-                )
+        with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(DownloadError, "does not match the selected"):
+            download_release(
+                release,
+                Path(temporary),
+                platform_key="windows-x86_64",
+                opener=lambda *_args, **_kwargs: FakeDownloadResponse(payload, url),
+            )
 
 
     def test_rejects_version_metadata_that_does_not_match_release(self):
         payload = build_package(version_metadata_version="0.0.1")
         release, url = make_release(payload)
-        with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaisesRegex(DownloadError, "version metadata does not match"):
-                download_release(
-                    release,
-                    Path(temporary),
-                    platform_key="windows-x86_64",
-                    opener=lambda *_args, **_kwargs: FakeDownloadResponse(payload, url),
-                )
+        with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(DownloadError, "version metadata does not match"):
+            download_release(
+                release,
+                Path(temporary),
+                platform_key="windows-x86_64",
+                opener=lambda *_args, **_kwargs: FakeDownloadResponse(payload, url),
+            )
 
     def test_rejects_package_without_root_manifest(self):
         payload = build_package(include_manifest=False)
         release, url = make_release(payload)
-        with tempfile.TemporaryDirectory() as temporary:
-            with self.assertRaisesRegex(DownloadError, "does not contain update_manifest"):
-                download_release(
-                    release,
-                    Path(temporary),
-                    platform_key="windows-x86_64",
-                    opener=lambda *_args, **_kwargs: FakeDownloadResponse(payload, url),
-                )
+        with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(DownloadError, "does not contain update_manifest"):
+            download_release(
+                release,
+                Path(temporary),
+                platform_key="windows-x86_64",
+                opener=lambda *_args, **_kwargs: FakeDownloadResponse(payload, url),
+            )
 
 
 if __name__ == "__main__":

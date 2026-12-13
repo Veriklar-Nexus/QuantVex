@@ -8,13 +8,15 @@ import shutil
 import stat
 import tempfile
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Any, Callable
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
+from .hashing import sha256_file
 from .main_checker import GITHUB_REPOSITORY, MainCheckResult
 
 USER_AGENT = "QuantVex-Main-Download-Manager"
@@ -159,7 +161,7 @@ def download_main_snapshot(
         if file_count == 0 or not (source_dir / "core" / "control_center" / "core" / "cli" / "main.py").is_file():
             raise MainDownloadError("The downloaded Main snapshot does not contain the expected QuantVex source tree.")
         file_hashes = {
-            path.relative_to(source_dir).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            path.relative_to(source_dir).as_posix(): sha256_file(path)
             for path in source_dir.rglob("*")
             if path.is_file() and not path.is_symlink()
         }

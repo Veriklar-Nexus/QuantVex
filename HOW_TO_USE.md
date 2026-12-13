@@ -1,81 +1,124 @@
 # How to Use QuantVex
 
-This guide covers the current alpha installation and command-line interface. It describes commands and behavior available in the repository today.
+This guide describes the QuantVex alpha as it is implemented in the current repository.
 
-QuantVex is in an early alpha stage. The interactive AI-agent runtime and model connectivity are not yet available.
+QuantVex currently provides project setup, environment verification, diagnostics, version information, and update workflows. The interactive AI application runtime is not available in this build.
 
 ## 1. Requirements
 
-- A supported Windows, Linux or macOS system.
-- Your user account must have permission to read and write in the project directory.
-- A system-wide Python installation is not required. QuantVex prepares its pinned, project-managed runtime and tools.
+- Windows, Linux, or macOS on a platform supported by the project runtime manifests.
+- Permission to read and write inside the QuantVex project directory.
+- An internet connection for initial runtime/tool downloads and update checks or downloads.
+- A system-wide Python installation is not required. QuantVex uses a pinned, project-managed Python runtime and project-local tools.
 
 ## 2. Get the project
 
-Download the repository archive or clone the repository. Place the project directory where you want QuantVex to remain installed.
+Download or clone the QuantVex repository and place the project directory where you want to keep it.
 
-## 3. Initial installation
+Open a terminal inside the project directory, or one of its subdirectories. QuantVex resolves the project from the current directory and uses that project's own launcher and runtime.
 
-The first launch registers the project and makes the `quantvex` command available to your user account. Start the QuantVex setup entry point supplied in the project package and allow it to complete.
+## 3. Set up QuantVex
 
-The initial registration is platform-dependent because each operating system has its own command-discovery mechanism. This is a one-time bootstrap step; it is not part of the regular CLI interface.
+Run Setup through the local project entry point.
 
-After registration, open a new terminal session. From then on, use the same commands on Windows, Linux and macOS:
+**Windows PowerShell:**
+
+```powershell
+.\quantvex.cmd setup
+```
+
+**Linux or macOS:**
+
+```sh
+./quantvex setup
+```
+
+Setup identifies the host and registers the project locally, prepares the pinned runtime tools and Python environment, creates the project virtual environment, synchronizes dependencies, and verifies the prepared environment.
+
+If the installation is already healthy, Setup uses a short path and displays:
 
 ```text
-quantvex setup
-quantvex help
-quantvex version
-quantvex status
-quantvex doctor
+Hey! QuantVex is already set up.
+✓ Let's get to work!
+```
+
+Setup keeps project registration, runtime files, tools, dependencies, caches, temporary files, and state within the project directory. It does not add QuantVex to the user or system PATH, modify shell profiles, or create a global command registration.
+
+If the project is moved or used on another operating system, run Setup through that project's local entry point so its project identity and environment can be checked and prepared for the current location and platform.
+
+## 4. Run CLI commands
+
+Use the local entry point from inside the project directory.
+
+| Command | Current behavior |
+|---|---|
+| `help` | Displays the available CLI commands. |
+| `version` | Displays the installed QuantVex version, release stage, and channel. |
+| `setup` | Prepares the project environment, or returns immediately when the existing environment is healthy. |
+| `doctor` | Runs the available Setup and environment diagnostics. It does not perform repairs. |
+| `update` | Opens the interactive Release/Main channel selector and checks the selected update source. |
+| `start` | The command is present, but the application entry point is not included in this build, so the application cannot currently be started. |
+
+Examples:
+
+**Windows PowerShell**
+
+```powershell
+.\quantvex.cmd help
+.\quantvex.cmd version
+.\quantvex.cmd doctor
+.\quantvex.cmd update
+```
+
+**Linux or macOS**
+
+```sh
+./quantvex help
+./quantvex version
+./quantvex doctor
+./quantvex update
+```
+
+On Windows, you can optionally enable the bare `quantvex` command for the current PowerShell session by dot-sourcing the activation helper:
+
+```powershell
+. .\core\launcher\windows\Enable-QuantVex.ps1
+```
+
+This is session-only. It does not modify PATH or your PowerShell profile.
+
+## 5. Update channels
+
+Run:
+
+```text
 quantvex update
 ```
 
-QuantVex registers the command for the current user; it does not require administrator privileges or modify system-wide PATH settings. On POSIX systems, registration uses a writable directory already present in your PATH. If no suitable directory is available, setup reports that command registration is pending. The command must be made available through a user-writable PATH directory before the common CLI commands can be used.
+Choose one of the channels in the interactive menu:
 
-Keep the project in its intended location. If you move it or use it on another operating system, run the setup entry point again to refresh project registration and CLI integration.
+- **Release** — checks the latest eligible official GitHub Release against the installed product version. If a newer release is available, the CLI offers it for selection. Release-package installation is not currently available; selecting it does not change the installation.
+- **Main** — available when the local `dev/` directory is present. It compares the installed checkout with the exact latest commit on the public Main branch. If a newer commit is available and you select it, QuantVex downloads that commit into project-local temporary storage, validates and stages the source, applies eligible files, and runs post-update environment verification.
 
-## 4. CLI commands
+The Main update workflow does not create a pre-update backup or provide automatic rollback. If applying an update or its verification fails, manual repair may be required. Keep the project directory accessible and do not interrupt the update while files are being applied.
 
-Use the same commands on Windows, Linux and macOS:
+The channel is selected interactively each time; no update channel is persisted.
 
-| Command | Purpose |
-|---|---|
-| `quantvex help` | Display the available commands and usage. |
-| `quantvex version` | Display the installed version, release stage and channel. |
-| `quantvex setup` | Prepare or repair the project environment and refresh registration. |
-| `quantvex status` | Check project registration, runtime, pinned tools, packages and environment readiness. |
-| `quantvex doctor` | Run the available setup diagnostics and report issues that need attention. |
-| `quantvex start` | Request startup of the interactive QuantVex application. The application runtime is not included in this alpha build, so this command is not currently usable. |
-| `quantvex update` | Choose Release or Main. Main can download, stage, apply and verify the latest commit. Release currently performs availability checks only. |
+## 6. Troubleshooting
 
-### Update channels
+- Run commands from inside the QuantVex project directory.
+- Use that project's local launcher: `quantvex.cmd` on Windows or `./quantvex` on Linux/macOS.
+- If Setup has not completed, run `setup` before using commands that require the prepared environment.
+- Run `doctor` to identify available Setup and environment issues.
+- If Setup or an update reports an error, review the project-local diagnostic logs under `data/logs/`. Remove credentials or other sensitive information before sharing a log.
 
-The update command asks you to choose one of these channels:
+## 7. Project files and data
 
-- **Release** — checks for the latest official published release.
-- **Main** — checks the public Main branch for a newer commit.
+- `core/` contains the launchers and control-center implementation.
+- `essentials/runtime/` contains the project-managed runtime, tools, virtual environment, dependency manifests, caches, temporary files, and environment state.
+- `data/` contains project registration records and diagnostic logs.
+- `dev/` contains local developer tooling. Its presence enables the developer-only Main update channel.
 
-Selecting **Main** starts the update workflow: QuantVex downloads the exact commit into `essentials/runtime/temp/update/`, validates the extracted source, stages and applies eligible files, then verifies the installed environment.
+Keep API credentials, private keys, and other secrets out of source files, examples, logs, and public issue reports.
 
-The pre-update backup and automatic rollback stages are not implemented yet. If installation or post-update verification fails, manual repair may be required. Keep the project directory accessible and do not interrupt an update once file application begins.
-
-Selecting **Release** currently checks availability only; release-package installation is not yet enabled.
-
-## 5. Troubleshooting
-
-- If the `quantvex` command is not found after initial setup, open a new terminal session and verify that the registered integration directory is included in your user PATH.
-- On Linux or macOS, if setup reports that registration is pending, make a user-writable command directory available in PATH and run the setup entry point again.
-- If the project has been moved or is being used on a different operating system, run the setup entry point again to refresh registration.
-- Run `quantvex status` to see whether the environment is ready.
-- Run `quantvex doctor` to identify setup issues.
-- If a setup error occurs, review the diagnostic log stored under `data/logs/` and remove any sensitive information before sharing it.
-
-## 6. Project data and safety
-
-- Managed runtime files, tools, dependencies, caches and temporary files are kept within the project's `essentials/runtime/` directory.
-- Persistent project data, registration records and setup logs are stored under `data/`.
-- Do not place API credentials, private keys or other secrets in source files, examples, logs or public issue reports.
-- QuantVex is an alpha project and is not intended for production use.
-
-For project information, contribution guidance and security reporting, see the documents linked from [README.md](README.md).
+QuantVex is an alpha project. Its current CLI and environment-preparation capabilities should not be treated as a stable or production-ready AI application.

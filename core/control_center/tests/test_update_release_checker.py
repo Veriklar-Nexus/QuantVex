@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from email.message import Message
 from io import BytesIO
 from urllib.error import HTTPError
 
@@ -15,7 +16,7 @@ from core.control_center.update.release_checker import (
 
 
 class FakeResponse:
-    def __init__(self, payload: dict):
+    def __init__(self, payload: dict | list[dict]):
         self.body = BytesIO(json.dumps(payload).encode("utf-8"))
 
     def __enter__(self):
@@ -24,8 +25,8 @@ class FakeResponse:
     def __exit__(self, *_args):
         return False
 
-    def read(self):
-        return self.body.read()
+    def read(self, size=-1):
+        return self.body.read(size)
 
 
 def release_payload(tag: str = "v0.0.2", **overrides) -> dict:
@@ -117,7 +118,13 @@ class ReleaseCheckerTests(unittest.TestCase):
 
     def test_reports_no_release_on_github_404(self):
         def missing_release(*_args, **_kwargs):
-            raise HTTPError("https://api.github.com/releases/latest", 404, "Not Found", {}, None)
+            raise HTTPError(
+                "https://api.github.com/releases/latest",
+                404,
+                "Not Found",
+                Message(),
+                None,
+            )
 
         result = check_latest_release("0.0.1-alpha.1", opener=missing_release)
         self.assertEqual(result.status, "none")
@@ -130,6 +137,14 @@ class ReleaseCheckerTests(unittest.TestCase):
                     release_payload("v0.0.2-beta.1", prerelease=True)
                 ),
             )
+
+    def test_rejects_oversized_github_release_response(self):
+        class OversizedResponse(FakeResponse):
+            def read(self, size=-1):
+                return b"x" * (size if size >= 0 else 5 * 1024 * 1024 + 1)
+
+        with self.assertRaisesRegex(ReleaseCheckError, "exceeded the allowed size"):
+            check_latest_release("0.0.1", opener=lambda *_args, **_kwargs: OversizedResponse({}))
 
     def test_rejects_untrusted_release_url(self):
         with self.assertRaises(ReleaseCheckError):

@@ -1,7 +1,7 @@
 ﻿"""Offline tests for exact Main branch commit discovery."""
 from __future__ import annotations
 
-import io
+import hashlib
 import json
 import tempfile
 import unittest
@@ -13,6 +13,7 @@ from core.control_center.update.main_checker import (
     MainCheckError,
     check_latest_main,
 )
+from core.control_center.update.revision_state import write_revision_state
 
 
 class FakeResponse:
@@ -25,8 +26,9 @@ class FakeResponse:
     def __exit__(self, *args):
         return False
 
-    def read(self):
-        return json.dumps(self.payload).encode("utf-8")
+    def read(self, size=-1):
+        body = json.dumps(self.payload).encode("utf-8")
+        return body if size < 0 else body[:size]
 
 
 class MainCheckerTests(unittest.TestCase):
@@ -77,9 +79,6 @@ class MainCheckerTests(unittest.TestCase):
         self.assertEqual(result.commit_message, "Implement feature")
 
     def test_uses_recorded_installed_revision_after_archive_update(self):
-        import hashlib
-        from core.control_center.update.revision_state import write_revision_state
-
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             target = root / "core/app.py"
@@ -104,9 +103,22 @@ class MainCheckerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, patch(
             "core.control_center.update.main_checker.subprocess.run",
             return_value=failed,
-        ):
-            with self.assertRaises(MainCheckError):
-                check_latest_main(Path(temp))
+        ), self.assertRaises(MainCheckError):
+            check_latest_main(Path(temp))
+
+    def test_rejects_oversized_github_response(self):
+        class OversizedResponse(FakeResponse):
+            def read(self, size=-1):
+                return b"x" * (size if size >= 0 else 5 * 1024 * 1024 + 1)
+
+        with tempfile.TemporaryDirectory() as temp, patch(
+            "core.control_center.update.main_checker.subprocess.run",
+            side_effect=self.run_git(),
+        ), patch(
+            "core.control_center.update.main_checker.urlopen",
+            return_value=OversizedResponse({}),
+        ), self.assertRaisesRegex(MainCheckError, "exceeded the allowed size"):
+            check_latest_main(Path(temp))
 
     def test_rejects_untrusted_commit_url(self):
         payload = self.payload(self.remote_sha)
@@ -117,9 +129,8 @@ class MainCheckerTests(unittest.TestCase):
         ), patch(
             "core.control_center.update.main_checker.urlopen",
             return_value=FakeResponse(payload),
-        ):
-            with self.assertRaises(MainCheckError):
-                check_latest_main(Path(temp))
+        ), self.assertRaises(MainCheckError):
+            check_latest_main(Path(temp))
 
 
 if __name__ == "__main__":

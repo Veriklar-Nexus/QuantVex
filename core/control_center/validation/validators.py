@@ -87,14 +87,19 @@ def validate_locked_packages(lock: Path, package_metadata=metadata) -> tuple[boo
         lines = lock.read_text(encoding="utf-8-sig").splitlines()
     except OSError:
         return False, "The dependency lockfile cannot be read."
-    for line in lines:
-        requirement = line.strip()
-        if not requirement or requirement.startswith("#") or requirement.startswith("-"):
+    for line_number, line in enumerate(lines, start=1):
+        requirement_text = line.strip()
+        if not requirement_text or requirement_text.startswith(("#", "-")):
             continue
-        match = re.match(r"^([A-Za-z0-9][A-Za-z0-9_.-]*)==([^\s;\[]+)", requirement)
-        if not match:
-            continue
-        package, expected = match.groups()
+        match = re.fullmatch(
+            r"([A-Za-z0-9][A-Za-z0-9_.-]*(?:\[[A-Za-z0-9][A-Za-z0-9_.-]*(?:,[A-Za-z0-9][A-Za-z0-9_.-]*)*\])?)"
+            r"\s*==\s*([^\s;]+)(?:\s*;\s*.+)?",
+            requirement_text,
+        )
+        if match is None or "*" in match.group(2):
+            return False, f"Invalid package pin on lockfile line {line_number}: {requirement_text}"
+        package = match.group(1).split("[", 1)[0]
+        expected = match.group(2)
         try:
             actual = package_metadata.version(package)
         except package_metadata.PackageNotFoundError:

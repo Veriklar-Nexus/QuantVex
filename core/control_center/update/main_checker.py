@@ -4,10 +4,11 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -16,6 +17,7 @@ GITHUB_REPOSITORY = "Veriklar-Nexus/QuantVex"
 MAIN_COMMIT_URL = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/commits/main"
 USER_AGENT = "QuantVex-Main-Checker"
 _SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$", re.IGNORECASE)
+MAX_GITHUB_RESPONSE_BYTES = 5 * 1024 * 1024
 
 
 class MainCheckError(RuntimeError):
@@ -93,7 +95,10 @@ def check_latest_main(
     try:
         response = (opener or urlopen)(request, timeout=timeout)
         with response:
-            payload = json.loads(response.read().decode("utf-8"))
+            response_body = response.read(MAX_GITHUB_RESPONSE_BYTES + 1)
+            if len(response_body) > MAX_GITHUB_RESPONSE_BYTES:
+                raise MainCheckError("GitHub Main commit response exceeded the allowed size.")
+            payload = json.loads(response_body.decode("utf-8"))
     except HTTPError as exc:
         if exc.code == 403:
             raise MainCheckError("GitHub refused the Main check (rate limit or access restriction).") from exc
@@ -112,10 +117,11 @@ def check_latest_main(
 
     html_url = payload.get("html_url")
     expected_prefix = f"https://github.com/{GITHUB_REPOSITORY}/commit/"
-    parsed_url = urlparse(html_url) if isinstance(html_url, str) else None
+    if not isinstance(html_url, str):
+        raise MainCheckError("GitHub returned an unexpected Main commit URL.")
+    parsed_url = urlparse(html_url)
     if (
-        parsed_url is None
-        or parsed_url.scheme != "https"
+        parsed_url.scheme != "https"
         or parsed_url.netloc != "github.com"
         or not html_url.startswith(expected_prefix)
         or parsed_url.query
@@ -131,11 +137,13 @@ def check_latest_main(
         raise MainCheckError("GitHub returned an empty Main commit message.")
     author = commit_data.get("author")
     committed_at = author.get("date") if isinstance(author, dict) else None
-    if committed_at is not None:
+    if isinstance(committed_at, str):
         try:
-            datetime.fromisoformat(committed_at.replace("Z", "+00:00"))
-        except (AttributeError, ValueError):
+            datetime.fromisoformat(committed_at)
+        except ValueError:
             committed_at = None
+    else:
+        committed_at = None
 
     return MainCheckResult(
         status="current" if current == commit else "available",

@@ -1,15 +1,14 @@
 """Persistent identity and file baseline for applied Main updates."""
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
 import subprocess
-import tempfile
-from pathlib import PurePosixPath, PureWindowsPath
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
+
+from .hashing import sha256_file
 
 STATE_RELATIVE = Path("data/registration/main_revision.json")
 
@@ -94,7 +93,7 @@ def local_changes(project_root: Path, baseline: dict[str, Any] | None) -> set[st
             changed.add(relative)
             continue
         try:
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            digest = sha256_file(path)
         except OSError as exc:
             raise RevisionStateError(f"Could not inspect locally installed file {relative}.") from exc
         if digest != expected:

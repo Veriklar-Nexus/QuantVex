@@ -1,20 +1,22 @@
-﻿#!/bin/sh
+#!/bin/sh
 # QuantVex Setup Orchestrator — POSIX native entry point.
 # Reuse saved system information only when valid for the current host.
 set -eu
+IDENTITY_ONLY=0
+if [ "${1:-}" = "--identity-only" ]; then IDENTITY_ONLY=1; shift; fi
 
 SCRIPT_DIR="$(CDPATH= cd -P "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(CDPATH= cd -P "$SCRIPT_DIR/../../../.." && pwd)"
 LOG_DIR="$PROJECT_ROOT/data/logs"
 mkdir -p "$LOG_DIR"
 LOG_FILE="$LOG_DIR/setup-$(date +%Y%m%d-%H%M%S)-$$.log"
-printf 'Timestamp: %s\nComponent: \\core\\control_center\\system\\setup\\setup.sh\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$LOG_FILE"
+printf 'Timestamp: %s\nComponent: core/control_center/system/setup/setup.sh\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$LOG_FILE"
 exec 2>>"$LOG_FILE"
 qv_setup_exit() {
   status=$?
   trap - EXIT
   if [ "$status" -ne 0 ]; then
-    printf '%s\n' "Sorry, there was an issue in \\core\\control_center\\system\\setup\\setup.sh." "Detailed error information has been saved to the QuantVex setup log." >&1
+    printf '%s\n' "Sorry, there was an issue in core/control_center/system/setup/setup.sh." "Detailed error information has been saved to the QuantVex setup log." >&1
   else
     rm -f "$LOG_FILE"
   fi
@@ -93,6 +95,7 @@ current_architecture=$(get_current_architecture) || {
 current_os_version=$(get_current_os_version "$current_os")
 current_execution_environment=$(get_current_execution_environment "$current_os")
 
+system_info_changed=0
 if qv_validate_system_info "$SYSTEM_INFO_PATH" "$current_os" "$current_architecture" "$current_os_version" "$current_execution_environment"; then
   os=$current_os
   architecture=$current_architecture
@@ -100,7 +103,7 @@ if qv_validate_system_info "$SYSTEM_INFO_PATH" "$current_os" "$current_architect
   execution_environment=$current_execution_environment
   platform="$os-$architecture"
 else
-
+  system_info_changed=1
 
   MODULE="$SCRIPT_DIR/system_detection/system_detection.sh"
   [ -f "$MODULE" ] || {
@@ -174,18 +177,14 @@ if ! qv_validate_project_registration "$REGISTRATION_DIR/registration.json" "$PR
   exit 3
 fi
 
-CLI_REGISTRATION_MODULE="$SCRIPT_DIR/project_detection/cli_registration.sh"
-[ -f "$CLI_REGISTRATION_MODULE" ] || {
-  printf '%s\n' '[ERROR] QuantVex CLI registration module is missing.' >&2
-  exit 3
-}
-. "$CLI_REGISTRATION_MODULE"
-if ! qv_register_cli "$PROJECT_ROOT" "$REGISTRATION_DIR/cli_registration.json"; then
-  printf '%s\n' 'The project is registered, but the bare CLI command needs a writable directory already present in PATH.' >&2
+project_registration_action=$(qv_json_string_field "$PROJECT_REGISTRATION_RESULT" action)
+project_registration_changed=0
+[ "$project_registration_action" = reused ] || project_registration_changed=1
+if [ "$IDENTITY_ONLY" -eq 1 ]; then exit 0; fi
+
+if [ "$system_info_changed" -eq 1 ] || [ "$project_registration_changed" -eq 1 ]; then
+  printf "Let's get QuantVex ready...\n"
+  [ "$system_info_changed" -eq 0 ] || printf '%s\n' '✓ System identified'
+  [ "$project_registration_changed" -eq 0 ] || printf '%s\n' '✓ Project registered'
 fi
-
-printf "Let's get QuantVex ready...\n"
-
-printf '✓ System identified\n'
-printf '✓ Project registered\n'
 exit 0

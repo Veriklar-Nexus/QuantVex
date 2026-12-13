@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urlparse
 from urllib.request import Request, urlopen
@@ -12,10 +13,19 @@ from urllib.request import Request, urlopen
 GITHUB_REPOSITORY = "Veriklar-Nexus/QuantVex"
 LATEST_RELEASE_URL = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/latest"
 USER_AGENT = "QuantVex-Release-Checker"
+MAX_GITHUB_RESPONSE_BYTES = 5 * 1024 * 1024
 
 
 class ReleaseCheckError(RuntimeError):
     """Raised when the official release source cannot be checked safely."""
+
+
+def _read_json_response(response: Any) -> Any:
+    """Read a bounded GitHub API response and decode its JSON payload."""
+    body = response.read(MAX_GITHUB_RESPONSE_BYTES + 1)
+    if len(body) > MAX_GITHUB_RESPONSE_BYTES:
+        raise ReleaseCheckError("GitHub release response exceeded the allowed size.")
+    return json.loads(body.decode("utf-8"))
 
 
 @dataclass(frozen=True)
@@ -197,7 +207,7 @@ def check_available_releases(
     try:
         response = open_url(request, timeout=timeout)
         with response:
-            payload = json.loads(response.read().decode("utf-8"))
+            payload = _read_json_response(response)
     except HTTPError as exc:
         if exc.code == 403:
             raise ReleaseCheckError("GitHub refused the release check (rate limit or access restriction).") from exc
@@ -277,7 +287,7 @@ def check_latest_release(
     try:
         response = open_url(request, timeout=timeout)
         with response:
-            payload = json.loads(response.read().decode("utf-8"))
+            payload = _read_json_response(response)
     except HTTPError as exc:
         if exc.code == 404:
             exc.close()

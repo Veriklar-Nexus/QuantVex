@@ -7,17 +7,68 @@ ROOT=$(CDPATH= cd -P "$SCRIPT_DIR/../../.." && pwd)
 ENV_ROOT="$ROOT/essentials/runtime"
 BOOTSTRAP="$ENV_ROOT/bootstrap.sh"
 CLI="$ROOT/core/control_center/core/cli/main.py"
-PYTHON="$ENV_ROOT/environment/.venv/bin/python"
+# Resolve the interpreter from this project's environment state first.
+# If no usable state path is recorded, retain the bootstrap's project-local default.
 STATE="$ENV_ROOT/state/environment.json"
-SETUP_ORCHESTRATOR="$ROOT/core/control_center/system/setup/setup.sh"
+PYTHON="$ENV_ROOT/environment/.venv/bin/python"
+if [ -f "$STATE" ]; then
+  SAVED_VENV=$(sed -n 's/.*"venv"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$STATE" | head -n 1)
+  case "$SAVED_VENV" in
+    essentials/runtime/*)
+      VENV_DIRECTORY="$ROOT/$SAVED_VENV"
+      case "$VENV_DIRECTORY/" in
+        "$ENV_ROOT"/*) PYTHON="$VENV_DIRECTORY/bin/python" ;;
+      esac
+      ;;
+  esac
+fi
+case "$PWD/" in
+  "$ROOT/"*) ;;
+  *) printf '%s\n' 'QuantVex can only run from within its own project directory.' >&2; exit 2 ;;
+esac
 COMMAND=${1:-help}
 
-# Developer-only maintenance command. When its developer utility is absent,
-# let normal command validation report it as an unknown command.
-if [ "$COMMAND" = reset_setup ] && [ -d "$ROOT/dev/cli" ] && [ -f "$ROOT/dev/cli/reset_setup.sh" ]; then
+# The local-only root dev/ directory is the Super Admin privilege marker.
+# Route privileged utilities before identity recovery so reset_setup can clear
+# registration data without the launcher recreating it first.
+if [ -d "$ROOT/dev" ] && [ "$COMMAND" = reset_setup ] && [ -f "$ROOT/dev/cli/reset_setup.sh" ]; then
   shift
   exec sh "$ROOT/dev/cli/reset_setup.sh" "$@"
 fi
+
+# Reuse the saved platform profile on normal startup. Detect the host again
+# only when the profile is absent/invalid or the project has moved.
+VALIDATORS="$ROOT/core/control_center/system/validation/validators.sh"
+[ -f "$VALIDATORS" ] || { echo 'QuantVex identity validators are missing.' >&2; exit 2; }
+. "$VALIDATORS"
+SYSTEM_INFO="$ROOT/data/registration/system_info.json"
+PROJECT_REGISTRATION="$ROOT/data/registration/registration.json"
+PROFILE_VALID=0
+if [ -f "$SYSTEM_INFO" ] && [ -f "$PROJECT_REGISTRATION" ] &&
+   grep -Eq '"schema_version"[[:space:]]*:[[:space:]]*1([,[:space:]]|$)' "$SYSTEM_INFO" &&
+   grep -Eq '"status"[[:space:]]*:[[:space:]]*"success"' "$SYSTEM_INFO" &&
+   grep -Eq '"stage"[[:space:]]*:[[:space:]]*"system_detection"' "$SYSTEM_INFO"; then
+  SAVED_OS=$(qv_validation_extract_field os "$SYSTEM_INFO")
+  SAVED_ARCH=$(qv_validation_extract_field architecture "$SYSTEM_INFO")
+  SAVED_PLATFORM=$(qv_validation_extract_field platform "$SYSTEM_INFO")
+  case "$SAVED_OS" in linux|macos) ;;
+    *) SAVED_OS= ;;
+  esac
+  case "$SAVED_ARCH" in x86_64|arm64) ;;
+    *) SAVED_ARCH= ;;
+  esac
+  if [ -n "$SAVED_OS" ] && [ -n "$SAVED_ARCH" ] &&
+     [ "$SAVED_PLATFORM" = "$SAVED_OS-$SAVED_ARCH" ] &&
+     qv_validate_project_registration "$PROJECT_REGISTRATION" "$ROOT"; then
+    PROFILE_VALID=1
+  fi
+fi
+if [ "$PROFILE_VALID" -ne 1 ]; then
+  IDENTITY_HELPER="$ROOT/core/launcher/identity/ensure_identity.sh"
+  [ -f "$IDENTITY_HELPER" ] || { echo 'QuantVex project identity helper is missing.' >&2; exit 2; }
+  sh "$IDENTITY_HELPER" "$ROOT"
+fi
+SETUP_ORCHESTRATOR="$ROOT/core/control_center/system/setup/setup.sh"
 
 qv_unknown_command() {
   printf '%s\n' "Oops! I couldn't recognize that command." "What you can do: Run 'quantvex help' to explore the available commands."
@@ -44,7 +95,6 @@ qv_native_doctor() {
   check_file "$SETUP_ORCHESTRATOR" 'System setup orchestrator'
   check_file "$ROOT/core/control_center/system/setup/system_detection/system_detection.sh" 'System detection module'
   check_file "$ROOT/core/control_center/system/setup/project_detection/project_registration.sh" 'Project registration module'
-  check_file "$ROOT/core/control_center/system/setup/project_detection/cli_registration.sh" 'CLI registration module'
   check_file "$ROOT/core/control_center/system/validation/validators.sh" 'System validation module'
   check_file "$ENV_ROOT/validation/tools/executable_version.sh" 'Executable version validator'
   check_file "$ENV_ROOT/validation/python/python_runtime.sh" 'Python runtime validator'
@@ -116,7 +166,7 @@ qv_native_doctor() {
   return 2
 }
 case "$COMMAND" in
-  help|--help|-h|version|setup|status|start|doctor|update) ;;
+  help|--help|-h|version|setup|start|doctor|update) ;;
   *) qv_unknown_command >&2; exit 2 ;;
 esac
 
@@ -134,7 +184,7 @@ Available Commands:
   quantvex setup      Prepare or repair the project environment.
   quantvex start      Start QuantVex.
   quantvex doctor     Diagnose Setup readiness and issues.
-  quantvex update     Choose Stable or Main and check for updates.
+  quantvex update     Choose Release or Main and check for updates.
 QV_HELP
   exit 0
 fi

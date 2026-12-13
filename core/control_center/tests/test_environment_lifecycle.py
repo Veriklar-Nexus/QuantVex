@@ -29,6 +29,16 @@ class PlatformKeyTests(unittest.TestCase):
         ):
             self.assertEqual(cli.platform_key(), "macos-arm64")
 
+    def test_saved_identity_os_name_mapping(self) -> None:
+        for system, expected in (
+            ("Windows", "windows"),
+            ("Linux", "linux"),
+            ("Darwin", "macos"),
+            ("FreeBSD", ""),
+        ):
+            with self.subTest(system=system), patch.object(cli.platform, "system", return_value=system):
+                self.assertEqual(cli.current_os_name(), expected)
+
 
 class CommandGateTests(unittest.TestCase):
     def test_setup_help_and_doctor_are_recognized_commands(self) -> None:
@@ -52,6 +62,15 @@ class CommandGateTests(unittest.TestCase):
                 result = cli.main(["--check-awake"])
         self.assertEqual(result, 0)
         self.assertEqual(output.getvalue(), "Hey! QuantVex is already set up.\n✓ Let's get to work!\n")
+
+    def test_status_is_not_a_supported_public_command(self) -> None:
+        self.assertNotIn("status", cli.VALID_COMMANDS)
+        self.assertFalse(hasattr(cli, "show_status"))
+        output = StringIO()
+        with redirect_stdout(output), redirect_stderr(output):
+            result = cli.main(["status"])
+        self.assertEqual(result, 2)
+        self.assertIn("couldn't recognize", output.getvalue())
 
     def test_unrecognized_command_is_rejected_before_dispatch(self) -> None:
         output = StringIO()
@@ -119,15 +138,21 @@ class CommandGateTests(unittest.TestCase):
                 cli.subprocess.CompletedProcess([], 0, "3.14.10\n", ""),
                 cli.subprocess.CompletedProcess([], 0, "uv 0.9.0\n", ""),
             ]
-            with patch.object(cli, "check_session_environment", return_value=(False, "registration invalid")), patch.object(
+            with patch.object(cli, "check_session_environment") as session_check, patch.object(
                 cli, "load_manifest", return_value={"python_version": "3.14.10", "uv_version": "0.9.0"}
-            ), patch.object(cli, "load_project_registration", side_effect=ValueError("registration invalid")), patch.object(
+            ) as load_manifest, patch.object(
+                cli, "load_project_registration", side_effect=ValueError("registration invalid")
+            ) as load_registration, patch.object(
                 cli, "validate_system_info", return_value=(False, None, "host identity mismatch")
             ), patch.object(cli, "paths", return_value={"python": python, "uv": uv, "lock": lock}), patch.object(
                 cli, "check_locked_packages", return_value=(False, "sample-package==2.0 is missing")
-            ), patch.object(cli, "run_command", side_effect=command_results):
+            ), patch.object(cli, "run_command", side_effect=command_results) as run_command:
                 checks, _ = cli.inspect()
 
+        session_check.assert_not_called()
+        load_manifest.assert_called_once()
+        load_registration.assert_called_once()
+        self.assertEqual(run_command.call_count, 3)
         results = {label: passed for label, passed, _ in checks}
         self.assertFalse(results["Project registration"])
         self.assertFalse(results["Saved system identification"])
@@ -157,13 +182,8 @@ class SetupGateTests(unittest.TestCase):
         self.assertNotIn("quantvex doctor", output.getvalue())
 
 
-class StatusTests(unittest.TestCase):
-    def test_status_returns_nonzero_when_any_check_fails(self) -> None:
-        with patch.object(cli, "inspect", return_value=([("registration", False, "missing")], None)):
-            with redirect_stdout(StringIO()):
-                self.assertEqual(cli.show_status(), 2)
-
-    def test_status_includes_the_same_readiness_gate_used_by_start(self) -> None:
+class ReadinessValidationTests(unittest.TestCase):
+    def test_inspect_includes_the_authoritative_readiness_gate(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             locations = {
@@ -171,15 +191,16 @@ class StatusTests(unittest.TestCase):
                 "uv": root / "missing-uv",
                 "lock": root / "missing-lock",
             }
-            with patch.object(cli, "check_session_environment", return_value=(False, "pinned package mismatch")), patch.object(
+            with patch.object(cli, "check_session_environment") as session_check, patch.object(
                 cli, "load_manifest", side_effect=OSError("manifest missing")
             ), patch.object(cli, "paths", return_value=locations), patch.object(
                 cli, "STATE_FILE", root / "missing-state.json"
             ):
                 checks, _ = cli.inspect()
+        session_check.assert_not_called()
         shared_check = next(item for item in checks if item[0] == "Environment and pinned package readiness")
         self.assertFalse(shared_check[1])
-        self.assertEqual(shared_check[2], "pinned package mismatch")
+        self.assertEqual(shared_check[2], "manifest missing")
 
     def test_locked_package_versions_accept_post_release_suffix(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -188,6 +209,23 @@ class StatusTests(unittest.TestCase):
             with patch.object(validators.metadata, "version", return_value="1.0.post1"):
                 ready, reason = cli.check_locked_packages(lock)
         self.assertTrue(ready, reason)
+
+    def test_locked_package_validator_accepts_extras_and_exact_pin(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            lock = Path(temporary) / "requirements.lock"
+            lock.write_text("samplepkg[extra]==1.0\n", encoding="utf-8")
+            with patch.object(validators.metadata, "version", return_value="1.0") as version:
+                ready, reason = cli.check_locked_packages(lock)
+        self.assertTrue(ready, reason)
+        version.assert_called_once_with("samplepkg")
+
+    def test_locked_package_validator_rejects_unparseable_pin(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            lock = Path(temporary) / "requirements.lock"
+            lock.write_text("samplepkg[extra]==", encoding="utf-8")
+            ready, reason = cli.check_locked_packages(lock)
+        self.assertFalse(ready)
+        self.assertIn("Invalid package pin", reason)
 
     def test_startup_guard_detects_missing_locked_package(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -211,6 +249,8 @@ class ReusableValidatorTests(unittest.TestCase):
             )
             valid, data, reason = validators.validate_project_registration(registration, root)
             self.assertTrue(valid, reason)
+            if data is None:
+                self.fail("Valid project registration must return its data.")
             self.assertEqual(data["project_id"], "11111111-1111-4111-8111-111111111111")
             other = root / "relocated"
             other.mkdir()
