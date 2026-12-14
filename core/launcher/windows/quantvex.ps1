@@ -110,6 +110,22 @@ function Find-QVBasePython {
     return $null
 }
 
+# Local-only Super Admin publishing utility. Never add this command to public help.
+if ($commandName -eq 'publish' -and (Test-Path -LiteralPath (Join-Path $root 'dev') -PathType Container)) {
+    $publishScript = Join-Path $root 'dev\cli\publish.py'
+    if (-not (Test-Path -LiteralPath $publishScript -PathType Leaf)) {
+        Write-Error 'The local publishing utility is missing.'
+        exit 2
+    }
+    $publishPython = Find-QVBasePython
+    if (-not $publishPython) {
+        Write-Host "QuantVex's managed Python runtime is unavailable. Run 'quantvex setup' first."
+        exit 2
+    }
+    & $publishPython -B $publishScript
+    exit $LASTEXITCODE
+}
+
 function Write-QVUnknownCommand {
     Write-Host "Oops! I couldn't recognize that command."
     Write-Host "What you can do: Run 'quantvex help' to explore the available commands."

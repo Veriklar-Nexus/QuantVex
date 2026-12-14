@@ -89,6 +89,17 @@ qv_find_base_python() {
   [ -n "$BASE_PYTHON" ]
 }
 
+# Local-only Super Admin publishing utility; omitted from public help.
+if [ "$COMMAND" = publish ] && [ -d "$ROOT/dev" ]; then
+  PUBLISH_SCRIPT="$ROOT/dev/cli/publish.py"
+  [ -f "$PUBLISH_SCRIPT" ] || { echo 'The local publishing utility is missing.' >&2; exit 2; }
+  qv_find_base_python || {
+    echo "QuantVex's managed Python runtime is unavailable. Run 'quantvex setup' first." >&2
+    exit 2
+  }
+  exec "$BASE_PYTHON" -B "$PUBLISH_SCRIPT"
+fi
+
 qv_unknown_command() {
   printf '%s\n' "Oops! I couldn't recognize that command." "What you can do: Run 'quantvex help' to explore the available commands."
 }
