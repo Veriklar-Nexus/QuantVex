@@ -3,6 +3,7 @@
 set -eu
 PROJECT_ROOT=$1
 PROJECT_ROOT=$(CDPATH= cd -P "$PROJECT_ROOT" && pwd -P)
+. "$PROJECT_ROOT/core/launcher/posix/encoding.sh"
 REGISTRATION_DIR="$PROJECT_ROOT/data/registration"
 SYSTEM_INFO="$REGISTRATION_DIR/system_info.json"
 PROJECT_REGISTRATION="$REGISTRATION_DIR/registration.json"

@@ -1,8 +1,14 @@
-﻿# QuantVex environment bootstrap for native Windows.
+# QuantVex environment bootstrap for native Windows.
 $ErrorActionPreference = 'Stop'
 # Windows PowerShell 5.1 may otherwise negotiate an older TLS protocol.
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+$themePath = Join-Path $root 'core\control_center\cli\terminal_theme.json'
+$theme = $null
+try { $theme = Get-Content -LiteralPath $themePath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { }
+$secondaryRgb = if ($theme.colors.secondary.rgb.Count -eq 3) { $theme.colors.secondary.rgb } else { @(28,124,79) }
+$secondaryColor = [char]27 + ('[38;2;{0};{1};{2}m' -f $secondaryRgb[0],$secondaryRgb[1],$secondaryRgb[2])
+$reset = [char]27 + '[0m'
 $script:QVStage = 'runtime preparation and dependency installation'
 trap {
     $record = $_
@@ -160,15 +166,21 @@ function Invoke-NativeWithSpinner([string]$RunningLabel, [string]$SuccessLabel, 
     $startInfo.RedirectStandardError = $true
     $process.StartInfo = $startInfo
     $frames = @('|', '/', '-', '\')
+    $reset = [char]27 + '[0m'
     $frame = 0
     try {
         if (-not $process.Start()) { throw "Could not start process: $Executable" }
         $stdoutTask = $process.StandardOutput.ReadToEndAsync()
         $stderrTask = $process.StandardError.ReadToEndAsync()
         while (-not $process.HasExited) {
-            $percent = ($frame % 4) * 25
-            Write-Progress -Activity 'QuantVex' -Status ("{0} {1}" -f $frames[$frame % $frames.Count], $RunningLabel) -PercentComplete $percent
-            $frame++
+            if ($env:QV_BOOTSTRAP_BASE_ONLY -eq '1') {
+                # Native runtime tools may repaint the terminal; reassert the configured theme line.
+                [Console]::Write(("`r" + (" " * 60) + "`r" + $secondaryColor + 'Preparing runtime tools...' + $reset))
+            } else {
+                $glyph = $frames[$frame % $frames.Count]
+                [Console]::Write(("{0}`r  {1} {2}{3}" -f $secondaryColor, $glyph, $RunningLabel, $reset))
+                $frame++
+            }
             Start-Sleep -Milliseconds 120
         }
         $process.WaitForExit()
@@ -176,22 +188,20 @@ function Invoke-NativeWithSpinner([string]$RunningLabel, [string]$SuccessLabel, 
         $stdoutText = $stdoutTask.Result
         $stderrText = $stderrTask.Result
         if ($exitCode -ne 0) {
-            Write-Progress -Activity 'QuantVex' -Completed
             Write-Host ("✗ {0}" -f $RunningLabel) -ForegroundColor Red
             if (-not [string]::IsNullOrWhiteSpace($stdoutText)) { Write-Host $stdoutText.TrimEnd() }
             if (-not [string]::IsNullOrWhiteSpace($stderrText)) { Write-Host $stderrText.TrimEnd() }
             throw ("Command failed with exit code {0}: {1}" -f $exitCode, $RunningLabel)
         }
-        Write-Progress -Activity 'QuantVex' -Completed
-        Write-Host ("✓ {0}" -f $SuccessLabel) -ForegroundColor Green
+        [Console]::Write(("`r" + (" " * 60) + "`r{0}  {1} {2}{3}`r`n" -f $secondaryColor, [char]0x2713, $SuccessLabel, $reset))
     }
     finally {
         if ($process) { $process.Dispose() }
     }
 }
 
+if ($env:QV_BOOTSTRAP_BASE_ONLY -ne '1') { Write-Host 'Checking runtime tools...' }
 if (-not (Test-QVExecutableVersion $uvPath ([string]$m.uv_version))) {
-    Write-Host '✓ Pinned runtime tools not found' -ForegroundColor Green
     $archive = Join-Path $downloadRoot ("uv-" + $m.uv_version + "-" + $key + ".zip")
     $stage = Join-Path $tempRoot ("uv-stage-" + [guid]::NewGuid().ToString('N'))
     $partial = "$archive.partial"
@@ -227,12 +237,11 @@ if (-not (Test-QVExecutableVersion $uvPath ([string]$m.uv_version))) {
         if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force }
         if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
     }
-    Write-Host '✓ Tools installed' -ForegroundColor Green
-} else {
-    Write-Host '✓ Pinned runtime tools already installed' -ForegroundColor Green
 }
+if ($env:QV_BOOTSTRAP_BASE_ONLY -ne '1') { [Console]::WriteLine(($secondaryColor + '    ' + [char]0x2713 + ' Runtime tools are ready' + $reset)) }
 
 $pythonVersion = [string]$m.python_version
+[Console]::WriteLine(($secondaryColor + 'Checking Python ' + $pythonVersion + '...' + $reset))
 $pythonExe = $null
 try {
     $pythonResult = Invoke-Native $uvPath @('python', 'find', $pythonVersion)
@@ -240,13 +249,21 @@ try {
     if (Test-QVPythonRuntime $candidatePython $pythonVersion) { $pythonExe = $candidatePython }
 } catch { $pythonExe = $null }
 if (-not $pythonExe) {
-    Write-Host ("✓ Pinned Python $pythonVersion not found") -ForegroundColor Green
-    $null = Invoke-NativeWithSpinner "Installing Python $pythonVersion..." "Python $pythonVersion installed" $uvPath @('python', 'install', $pythonVersion)
+    $null = Invoke-NativeWithSpinner "Installing Python $pythonVersion..." "Python $pythonVersion is ready" $uvPath @('python', 'install', $pythonVersion)
     $pythonResult = Invoke-Native $uvPath @('python', 'find', $pythonVersion)
     $pythonExe = ($pythonResult | Select-Object -Last 1).ToString().Trim()
     if (-not (Test-QVPythonRuntime $pythonExe $pythonVersion)) { throw "Managed Python runtime validation failed for version $pythonVersion." }
 } else {
-    Write-Host ("✓ Pinned Python " + $pythonVersion + " already installed") -ForegroundColor Green
+    [Console]::WriteLine(($secondaryColor + '  ' + [char]0x2713 + ' Python ' + $pythonVersion + ' is ready' + $reset))
+}
+
+# Launcher recovery mode provisions only the pinned base interpreter. The
+# Python control CLI then owns venv creation, dependency sync, and state.
+if ($env:QV_BOOTSTRAP_BASE_ONLY -eq '1') {
+    if (-not (Test-QVPythonRuntime $pythonExe $pythonVersion)) {
+        throw 'Managed base Python failed its pinned-version startup probe.'
+    }
+    exit 0
 }
 
 $lockPath = Join-Path $envRoot ([string]$m.dependency_lock)
@@ -265,7 +282,7 @@ if (-not $venvValid) {
     }
     Invoke-NativeWithSpinner "Creating virtual environment..." "Virtual environment created" $uvPath @('venv', '--python', $pythonExe, $venvRoot)
 } else {
-    Write-Host '✓ Virtual environment already ready' -ForegroundColor Green
+    [Console]::WriteLine(($secondaryColor + [char]0x2713 + ' Virtual environment already ready' + $reset))
 }
 if (-not (Test-QVVirtualEnvironment -PythonPath $venvPython -ExpectedVersion $pythonVersion -ManagedPythonRoot $pythonRoot)) {
     throw 'The project virtual environment is incomplete or invalid.'
@@ -274,7 +291,7 @@ $dependencyPlan = Get-QVDependencySyncPlan -UvPath $uvPath -PythonPath $venvPyth
 if ($dependencyPlan.NeedsSync) {
     Invoke-NativeWithSpinner "Installing dependencies..." "Dependencies installed" $uvPath @('pip', 'sync', '--python', $venvPython, $lockPath)
 } else {
-    Write-Host '✓ Dependencies already synchronized' -ForegroundColor Green
+    [Console]::WriteLine(($secondaryColor + [char]0x2713 + ' Dependencies already synchronized' + $reset))
 }
 
 $lockInfo = Get-Item -LiteralPath $lockPath

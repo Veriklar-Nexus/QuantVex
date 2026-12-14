@@ -1,4 +1,4 @@
-﻿"""QuantVex control center.
+"""QuantVex control center.
 
 The native launcher owns setup and environment recovery.
 This CLI provides readiness checks, diagnostics, and application startup.
@@ -14,16 +14,51 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-# Keep CLI symbols and user text portable across Windows console code pages.
-for _stream in (sys.stdout, sys.stderr):
-    _reconfigure = getattr(_stream, "reconfigure", None)
-    if callable(_reconfigure):
-        _reconfigure(encoding="utf-8", errors="replace")
-
 CLI_FILE = Path(__file__).resolve()
 ROOT = CLI_FILE.parents[4]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from core.control_center.cli.theme import ansi_color, load_terminal_palette
+
+_TERMINAL_PALETTE = load_terminal_palette()
+
+# Keep CLI symbols and user text portable across Windows console code pages.
+for _stream in (sys.stdout, sys.stderr):
+    _reconfigure = getattr(_stream, "reconfigure", None)
+    if callable(_reconfigure):
+        _reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+
+class _PrimaryColorStream:
+    """Apply the primary QuantVex color when the terminal supports ANSI."""
+
+    _COLOR = ansi_color(_TERMINAL_PALETTE["primary"])
+    _RESET = "\x1b[0m"
+
+    def __init__(self, stream):
+        self._stream = stream
+
+    def write(self, value):
+        if not value:
+            return 0
+        enabled = (
+            getattr(self._stream, "isatty", lambda: False)()
+            and "NO_COLOR" not in os.environ
+            and os.environ.get("TERM", "") != "dumb"
+        )
+        if enabled:
+            value = f"{self._COLOR}{value}{self._RESET}"
+        return self._stream.write(value)
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+class _SecondaryColorStream(_PrimaryColorStream):
+    """Use the secondary color for setup work, spinners, and completion lines."""
+
+    _COLOR = ansi_color(_TERMINAL_PALETTE["secondary"])
+
 
 from core.control_center.platform_utils import get_platform_info
 from core.control_center.validation.validators import (
@@ -33,6 +68,12 @@ from core.control_center.validation.validators import (
     validate_project_registration,
     validate_system_info,
 )
+
+# Keep all Python-owned CLI output in the QuantVex brand color.
+if not isinstance(sys.stdout, _PrimaryColorStream):
+    sys.stdout = _PrimaryColorStream(sys.stdout)
+if not isinstance(sys.stderr, _PrimaryColorStream):
+    sys.stderr = _PrimaryColorStream(sys.stderr)
 
 ENV = ROOT / "essentials" / "runtime"
 STATE_FILE = ENV / "state" / "environment.json"
@@ -243,6 +284,19 @@ def check_session_environment() -> tuple[bool, str]:
         expected_base = (ENV / "python").resolve()
         actual_prefix = Path(sys.prefix).resolve()
         actual_base = Path(sys.base_prefix).resolve()
+        running_in_application_venv = (
+            actual_prefix == expected_venv
+            and actual_base.is_relative_to(expected_base)
+            and f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}" == manifest.get("python_version")
+        )
+        running_in_managed_base = False
+        try:
+            from core.control_center.runtime.manager import RuntimeManager
+
+            managed_probe = RuntimeManager(ROOT).find_managed_python()
+            running_in_managed_base = Path(sys.executable).resolve() == managed_probe.executable
+        except (OSError, ValueError, RuntimeError):
+            running_in_managed_base = False
         state_valid, _, state_reason = validate_environment_state(
             STATE_FILE,
             expected_project_id=registration["project_id"],
@@ -259,9 +313,8 @@ def check_session_environment() -> tuple[bool, str]:
         valid = (
             state_valid
             and uv_available
-            and actual_prefix == expected_venv
-            and actual_base.is_relative_to(expected_base)
-            and f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}" == manifest.get("python_version")
+            and locations["python"].is_file()
+            and (running_in_application_venv or running_in_managed_base)
         )
         if not valid:
             return False, state_reason or "Project environment identity or pinned configuration has changed."
@@ -278,12 +331,56 @@ def check_session_environment() -> tuple[bool, str]:
 
 
 def run_setup() -> int:
-    """Confirm that the native launcher completed the setup workflow."""
-    ready, reason = check_session_environment()
-    if not ready:
+    """Prepare identity and the pinned runtime through Python orchestration."""
+    try:
+        from core.control_center.setup.orchestrator import SetupOrchestrator
+
+        def show_setup_progress(message: str) -> None:
+            if os.environ.get("QV_BASE_BOOTSTRAP_COMPLETED") == "1" and (
+                message.startswith("Checking Python ") or message.startswith("Python ") and message.endswith("is ready")
+            ):
+                return
+            # Setup progress is green; the welcome and final success remain brand teal.
+            stream = getattr(sys.stdout, "_stream", sys.stdout)
+            green = ansi_color(_TERMINAL_PALETTE["secondary"])
+            reset = "\x1b[0m"
+            if message.startswith("Checking "):
+                output = message
+            elif message.endswith("ready"):
+                output = f"  {chr(0x2713)} {message}"
+            else:
+                output = f"  {message}"
+            if "NO_COLOR" not in os.environ and os.environ.get("TERM", "") != "dumb":
+                stream.write(f"{green}{output}{reset}\n")
+            else:
+                stream.write(output + "\n")
+            stream.flush()
+        original_stdout = sys.stdout
+        sys.stdout = _SecondaryColorStream(getattr(original_stdout, "_stream", original_stdout))
+        try:
+            SetupOrchestrator(ROOT, progress=show_setup_progress).run()
+        finally:
+            sys.stdout = original_stdout
+        app_python = ENV / "environment" / ".venv" / get_platform_info().scripts_directory / get_platform_info().python_executable
+        if not app_python.is_file():
+            raise RuntimeError("The prepared application Python interpreter is missing.")
+        verification = subprocess.run(
+            [str(app_python), "-B", str(CLI_FILE), "--check-session-ready"],
+            cwd=ROOT,
+            env=local_uv_environment(),
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            capture_output=True,
+            check=False,
+        )
+        if verification.returncode != 0:
+            detail = verification.stderr.strip() or verification.stdout.strip()
+            raise RuntimeError(detail or "The prepared application environment failed readiness verification.")
+    except Exception as exc:  # noqa: BLE001 - setup boundary logs full details and returns a controlled failure.
+        write_setup_error("core/control_center/setup/orchestrator.py", exc)
         experience("Setup could not verify the prepared environment.", good=False)
-        print(f"      {reason}")
-        print("      Review the message above and retry 'quantvex setup'.")
+        print("      Review the setup log and retry 'quantvex setup'.")
         return 2
     print()
     print("Wow! QuantVex is ready!")
@@ -398,9 +495,16 @@ def inspect() -> tuple[list[tuple[str, bool, str]], dict | None]:
     readiness_ok = all(readiness_checks.get(label, False) for label in required_readiness_checks)
     expected_venv = (ENV / "environment" / ".venv").resolve()
     expected_base = (ENV / "python").resolve()
-    runtime_identity_ok = (
+    running_venv = (
         Path(sys.prefix).resolve() == expected_venv
         and Path(sys.base_prefix).resolve().is_relative_to(expected_base)
+    )
+    running_base = (
+        Path(sys.prefix).resolve().is_relative_to(expected_base)
+        and Path(sys.executable).resolve().is_relative_to(expected_base)
+    )
+    runtime_identity_ok = (
+        (running_venv or running_base)
         and manifest is not None
         and f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}" == manifest.get("python_version")
     )

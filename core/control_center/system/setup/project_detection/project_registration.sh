@@ -1,4 +1,4 @@
-﻿#!/bin/sh
+#!/bin/sh
 # QuantVex project registration stage.
 # Reuses a Project ID only when the saved absolute location matches exactly.
 

@@ -29,7 +29,7 @@ def get_platform_info(
     raw_system = (system if system is not None else platform.system()).casefold()
     raw_machine = (machine if machine is not None else platform.machine()).casefold()
 
-    system_names = {"windows": "windows", "linux": "linux", "darwin": "macos"}
+    system_names = {"windows": "windows", "linux": "linux", "darwin": "macos", "macos": "macos"}
     machine_names = {"amd64": "x86_64", "x64": "x86_64", "aarch64": "arm64"}
 
     normalized_system = system_names.get(raw_system)

@@ -1,4 +1,4 @@
-﻿#!/bin/sh
+#!/bin/sh
 # QuantVex environment bootstrap for Linux and macOS.
 set -eu
 
@@ -25,6 +25,10 @@ for tool in uname tr awk sed head cut mkdir curl tar find cp chmod mv rm date di
 done
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 ROOT=$(CDPATH= cd -P "$SCRIPT_DIR/../.." && pwd)
+THEME_FILE="$ROOT/core/control_center/cli/terminal_theme.json"
+SECONDARY_RGB=$(awk '/"secondary"[[:space:]]*:/ { found=1 } found && /"rgb"[[:space:]]*:/ { line=$0; sub(/^.*\[/,"",line); sub(/\].*$/,"",line); gsub(/[[:space:]]/,"",line); gsub(/,/,";",line); print line; exit }' "$THEME_FILE" 2>/dev/null || true)
+[ -n "$SECONDARY_RGB" ] || SECONDARY_RGB="28;124;79"
+. "$ROOT/core/launcher/posix/encoding.sh"
 LOG_DIR="$ROOT/data/logs"
 mkdir -p "$LOG_DIR"
 LOG_FILE="$LOG_DIR/setup-$(date +%Y%m%d-%H%M%S)-$$.log"
@@ -119,6 +123,8 @@ STATE="$ENV_ROOT/state"
 XDG="$ENV_ROOT/xdg"
 mkdir -p "$TOOLS" "$PYTHON_ROOT" "$CACHE" "$PYTHON_CACHE" "$DOWNLOADS" "$TEMP" "$STATE" "$XDG/config" "$XDG/data"
 
+# Keep Python child-process output UTF-8 in POSIX terminals.
+export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 export UV_CACHE_DIR="$CACHE" UV_PYTHON_CACHE_DIR="$PYTHON_CACHE"
 export UV_PYTHON_INSTALL_DIR="$PYTHON_ROOT" UV_PYTHON_BIN_DIR="$TOOLS/python-bin"
 export UV_PYTHON_INSTALL_BIN=0 UV_PYTHON_INSTALL_REGISTRY=0 UV_PYTHON_NO_REGISTRY=1
@@ -137,12 +143,12 @@ qv_run_with_spinner() {
   frame=0
   while kill -0 "$command_pid" 2>/dev/null; do
     glyph=$(printf '%s' "$frames" | cut -c $((frame % 4 + 1)))
-    printf '\033[2K\r│  %s %s' "$glyph" "$running_label"
+    printf '\033[38;2;%sm\033[2K\r│  %s %s' "$SECONDARY_RGB" "$glyph" "$running_label"
     frame=$((frame + 1))
     sleep 0.12
   done
   if wait "$command_pid"; then
-    printf '\033[2K\r✓ %s\n' "$success_label"
+    if [ "${QV_BOOTSTRAP_BASE_ONLY:-0}" != 1 ]; then printf '\033[38;2;%sm\033[2K\r  ✓ %s\n\033[0m' "$SECONDARY_RGB" "$success_label"; fi
     rm -f "$log"
     return 0
   else
@@ -155,6 +161,7 @@ qv_run_with_spinner() {
 }
 
 UV_PATH="$TOOLS/$UV_EXE"
+if [ "${QV_BOOTSTRAP_BASE_ONLY:-0}" != 1 ]; then printf '%s\n' 'Checking runtime tools...'; fi
 if ! qv_test_uv_version "$UV_PATH" "$UV_VERSION"; then
   ARCHIVE="$DOWNLOADS/uv-$UV_VERSION-$KEY.$UV_ARCHIVE"
   PART="$ARCHIVE.partial"
@@ -168,7 +175,8 @@ if ! qv_test_uv_version "$UV_PATH" "$UV_VERSION"; then
     if [ "$(printf '%s' "$CACHED_HASH" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$UV_SHA" | tr '[:upper:]' '[:lower:]')" ]; then mv "$ARCHIVE" "$ARCHIVE.invalid-$(date +%Y%m%d%H%M%S)"; fi
   fi
   if [ ! -f "$ARCHIVE" ]; then
-    curl --fail --location --silent --show-error "$UV_URL" -o "$PART"
+    qv_run_with_spinner "Downloading runtime tools..." "Runtime tools downloaded" \
+      curl --fail --location --silent --show-error "$UV_URL" -o "$PART"
     ACTUAL=$(hash_file "$PART")
     [ "$(printf '%s' "$ACTUAL" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$UV_SHA" | tr '[:upper:]' '[:lower:]')" ] || { echo "uv SHA-256 verification failed." >&2; exit 2; }
     mv "$PART" "$ARCHIVE"
@@ -184,16 +192,30 @@ if ! qv_test_uv_version "$UV_PATH" "$UV_VERSION"; then
   mv "$UV_PATH.new" "$UV_PATH"
   rm -rf "$STAGE"
 fi
+if [ "${QV_BOOTSTRAP_BASE_ONLY:-0}" != 1 ]; then printf '%s\n' '    ✓ Runtime tools are ready'; fi
 
 PY_EXE=""
+printf '\033[38;2;%smChecking Python %s...\033[0m\n' "$SECONDARY_RGB" "$PY_VERSION"
 CANDIDATE_PY=$("$UV_PATH" python find "$PY_VERSION" 2>/dev/null || true)
 if [ -n "$CANDIDATE_PY" ] && qv_test_python_runtime "$CANDIDATE_PY" "$PY_VERSION"; then
   PY_EXE=$CANDIDATE_PY
-  printf '✓ Python %s already available\n' "$PY_VERSION"
+  printf '\033[38;2;%sm  ✓ Python %s is ready\033[0m\n' "$SECONDARY_RGB" "$PY_VERSION"
 else
-  qv_run_with_spinner "Installing Python $PY_VERSION..." "Python $PY_VERSION installed" "$UV_PATH" python install "$PY_VERSION"
+  qv_run_with_spinner "Installing Python $PY_VERSION..." "Python $PY_VERSION is ready" "$UV_PATH" python install "$PY_VERSION"
   PY_EXE=$("$UV_PATH" python find "$PY_VERSION")
   qv_test_python_runtime "$PY_EXE" "$PY_VERSION" || { echo "Managed Python runtime validation failed for version $PY_VERSION." >&2; exit 2; }
+  if [ "${QV_BOOTSTRAP_BASE_ONLY:-0}" = 1 ]; then printf '\033[38;2;%sm  ✓ Python %s is ready\033[0m\n' "$SECONDARY_RGB" "$PY_VERSION"; fi
+fi
+
+# Launcher recovery mode provisions only the pinned base interpreter. The
+# Python control CLI then owns venv creation, dependency sync, and state.
+if [ "${QV_BOOTSTRAP_BASE_ONLY:-0}" = 1 ]; then
+  [ -x "$PY_EXE" ] || { echo "Managed Python is not executable: $PY_EXE" >&2; exit 2; }
+  "$PY_EXE" -I -S -c 'import platform,sys; assert platform.python_version() == sys.argv[1]' "$PY_VERSION" || {
+    echo "Managed base Python failed its pinned-version startup probe." >&2
+    exit 2
+  }
+  exit 0
 fi
 
 LOCK="$ENV_ROOT/$LOCK_REL"
@@ -217,7 +239,7 @@ else
 fi
 qv_test_virtual_environment "$VENV_PY" "$PY_VERSION" "$PYTHON_ROOT" || { echo "Virtual environment validation failed." >&2; exit 2; }
 if qv_dependencies_need_sync "$UV_PATH" "$VENV_PY" "$LOCK"; then
-  qv_run_with_spinner "Synchronizing dependencies..." "Dependencies synchronized" "$UV_PATH" pip sync --python "$VENV_PY" "$LOCK"
+  qv_run_with_spinner "Installing dependencies..." "Dependencies installed" "$UV_PATH" pip sync --python "$VENV_PY" "$LOCK"
 else
   sync_status=$?
   [ "$sync_status" -eq 1 ] || { echo "Dependency validation failed." >&2; exit 2; }

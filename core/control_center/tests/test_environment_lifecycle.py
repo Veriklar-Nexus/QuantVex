@@ -161,24 +161,30 @@ class CommandGateTests(unittest.TestCase):
 
 
 class SetupGateTests(unittest.TestCase):
-    def test_setup_confirms_native_bootstrap_result_without_resyncing(self) -> None:
-        with patch.object(cli, "check_session_environment", return_value=(True, "")) as check, patch.object(
-            cli, "run_command", side_effect=AssertionError("setup must not duplicate native bootstrap sync")
-        ):
+    def test_setup_runs_python_orchestrator_and_verifies_application_environment(self) -> None:
+        completed = cli.subprocess.CompletedProcess([], 0, "", "")
+        with patch("core.control_center.setup.orchestrator.SetupOrchestrator.run") as setup, patch.object(
+            cli.subprocess, "run", return_value=completed
+        ) as verify:
             output = StringIO()
             with redirect_stdout(output):
                 result = cli.run_setup()
         self.assertEqual(result, 0)
-        check.assert_called_once()
+        setup.assert_called_once()
+        verify.assert_called_once()
+        self.assertEqual(verify.call_args.args[0][-1], "--check-session-ready")
         self.assertEqual(output.getvalue(), "\nWow! QuantVex is ready!\n")
 
-    def test_setup_reports_failed_verification(self) -> None:
-        with patch.object(cli, "check_session_environment", return_value=(False, "registration mismatch")):
+    def test_setup_reports_orchestrator_failure(self) -> None:
+        with patch(
+            "core.control_center.setup.orchestrator.SetupOrchestrator.run",
+            side_effect=RuntimeError("runtime preparation failed"),
+        ), patch.object(cli, "write_setup_error"):
             output = StringIO()
             with redirect_stdout(output):
                 result = cli.run_setup()
         self.assertEqual(result, 2)
-        self.assertIn("retry 'quantvex setup'", output.getvalue())
+        self.assertIn("Setup could not verify the prepared environment.", output.getvalue())
         self.assertNotIn("quantvex doctor", output.getvalue())
 
 

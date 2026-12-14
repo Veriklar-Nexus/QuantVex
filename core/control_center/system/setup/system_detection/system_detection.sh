@@ -1,4 +1,4 @@
-﻿#!/bin/sh
+#!/bin/sh
 # QuantVex POSIX system detection module.
 # Common result contract: schema_version, status, stage, data, errors.
 

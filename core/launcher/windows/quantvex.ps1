@@ -4,13 +4,16 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $OutputEncoding = [Console]::OutputEncoding
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
+$themePath = Join-Path $root 'core\control_center\cli\terminal_theme.json'
+$theme = $null
+try { $theme = Get-Content -LiteralPath $themePath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { }
+$primaryRgb = if ($theme.colors.primary.rgb.Count -eq 3) { $theme.colors.primary.rgb } else { @(16,165,188) }
+$primaryColor = [char]27 + ('[38;2;{0};{1};{2}m' -f $primaryRgb[0],$primaryRgb[1],$primaryRgb[2])
 $envRoot = Join-Path $root 'essentials\runtime'
 $bootstrap = Join-Path $envRoot 'bootstrap.ps1'
 $cli = Join-Path $root 'core\control_center\core\cli\main.py'
 $statePath = Join-Path $envRoot 'state\environment.json'
-# Resolve the interpreter from this project's verified environment state first.
-# The bootstrap path is used only when no valid state record exists yet.
-$python = Join-Path $envRoot 'environment\.venv\Scripts\python.exe'
+# Resolve the interpreter from this project's verified environment state before dispatch.
 if (Test-Path -LiteralPath $statePath -PathType Leaf) {
     try {
         $savedState = Get-Content -LiteralPath $statePath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
@@ -23,7 +26,6 @@ if (Test-Path -LiteralPath $statePath -PathType Leaf) {
         if (-not $venvDirectory.StartsWith($environmentPrefix, [StringComparison]::OrdinalIgnoreCase)) {
             throw 'Environment state points outside this project runtime.'
         }
-        $python = Join-Path $venvDirectory 'Scripts\python.exe'
     } catch {
         # Keep the project-local bootstrap default; readiness validation reports invalid state.
     }
@@ -57,16 +59,16 @@ $identityValid = $false
 $systemInfoPath = Join-Path $root 'data\registration\system_info.json'
 $registrationPath = Join-Path $root 'data\registration\registration.json'
 try {
-    $profile = Get-Content -LiteralPath $systemInfoPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    $systemProfile = Get-Content -LiteralPath $systemInfoPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
     $registration = Get-Content -LiteralPath $registrationPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
-    $platformOS = [string]$profile.data.os
-    $platformArchitecture = [string]$profile.data.architecture
-    $platform = [string]$profile.data.platform
+    $platformOS = [string]$systemProfile.data.os
+    $platformArchitecture = [string]$systemProfile.data.architecture
+    $platform = [string]$systemProfile.data.platform
     $savedRoot = [IO.Path]::GetFullPath([string]$registration.project_location)
     $identityValid = (
-        $profile.schema_version -eq 1 -and
-        $profile.status -eq 'success' -and
-        $profile.stage -eq 'system_detection' -and
+        $systemProfile.schema_version -eq 1 -and
+        $systemProfile.status -eq 'success' -and
+        $systemProfile.stage -eq 'system_detection' -and
         $platformOS -eq 'windows' -and
         $platformArchitecture -in @('x86_64', 'arm64') -and
         $platform -eq "$platformOS-$platformArchitecture" -and
@@ -87,6 +89,26 @@ if (-not $identityValid) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 $validCommands = @('help', 'version', 'setup', 'start', 'doctor', 'update')
+$basePython = $null
+$manifestPath = Join-Path $envRoot 'manifests\bootstrap_manifest.json'
+
+function Find-QVBasePython {
+    try {
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        $expectedVersion = [string]$manifest.python_version
+        if ([string]::IsNullOrWhiteSpace($expectedVersion)) { return $null }
+        $pythonRoot = Join-Path $envRoot 'python'
+        if (-not (Test-Path -LiteralPath $pythonRoot -PathType Container)) { return $null }
+        foreach ($candidate in Get-ChildItem -LiteralPath $pythonRoot -Filter 'python.exe' -File -Recurse -ErrorAction SilentlyContinue) {
+            $fullCandidate = [IO.Path]::GetFullPath($candidate.FullName)
+            $prefix = [IO.Path]::GetFullPath($pythonRoot).TrimEnd('\') + '\'
+            if (-not $fullCandidate.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            & $fullCandidate -I -S -c 'import platform,sys; sys.exit(0 if platform.python_version()==sys.argv[1] else 1)' $expectedVersion 2>$null
+            if ($LASTEXITCODE -eq 0) { return $fullCandidate }
+        }
+    } catch { return $null }
+    return $null
+}
 
 function Write-QVUnknownCommand {
     Write-Host "Oops! I couldn't recognize that command."
@@ -177,67 +199,50 @@ if ($commandName -in @('help', '--help', '-h')) {
 }
 
 if ($commandName -eq 'setup') {
-    # First test whether an existing installation is already healthy. This
-    # check is read-only and must run before any Setup progress is displayed.
-    if ((Test-Path -LiteralPath $python -PathType Leaf) -and
-        (Test-Path -LiteralPath $cli -PathType Leaf)) {
-        try {
-            & $python -B $cli --check-awake 2>$null
-            if ($LASTEXITCODE -eq 0) { exit 0 }
-        } catch {
-            # An unusable or incomplete runtime falls through to Setup recovery.
-        }
-    }
-
-    Write-Host "Let's get QuantVex ready..." -ForegroundColor Cyan
-    # Identity and registration are refreshed only when Setup must prepare
-    # or recover the installation, never on the healthy fast path.
-    $setupOrchestrator = Join-Path $root 'core\control_center\system\setup\setup.ps1'
-    if (-not (Test-Path -LiteralPath $setupOrchestrator -PathType Leaf)) { throw 'QuantVex setup orchestrator is missing.' }
-    & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $setupOrchestrator
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-    if (-not (Test-Path -LiteralPath $bootstrap -PathType Leaf)) { throw 'QuantVex bootstrap is missing.' }
-    & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $bootstrap
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw 'Project virtual environment Python was not created.' }
     if (-not (Test-Path -LiteralPath $cli -PathType Leaf)) { throw 'QuantVex Python CLI is missing.' }
-    & $python -B $cli setup
+    [Console]::WriteLine(($primaryColor + "Let's get QuantVex ready..." + [char]27 + "[0m"))
+    $basePython = Find-QVBasePython
+    if ($basePython) {
+        & $basePython -B $cli --check-awake 2>$null
+        if ($LASTEXITCODE -eq 0) { exit 0 }
+    } else {
+        if (-not (Test-Path -LiteralPath $bootstrap -PathType Leaf)) { throw 'QuantVex bootstrap is missing.' }
+        $previousBaseOnly = $env:QV_BOOTSTRAP_BASE_ONLY
+        try {
+            $env:QV_BOOTSTRAP_BASE_ONLY = '1'
+            & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $bootstrap
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        } finally {
+            if ($null -eq $previousBaseOnly) { Remove-Item Env:QV_BOOTSTRAP_BASE_ONLY -ErrorAction SilentlyContinue }
+            else { $env:QV_BOOTSTRAP_BASE_ONLY = $previousBaseOnly }
+        }
+        $basePython = Find-QVBasePython
+        if (-not $basePython) { throw 'Managed base Python could not be prepared.' }
+        $env:QV_BASE_BOOTSTRAP_COMPLETED = '1'
+    }
+    try {
+        & $basePython -B $cli setup
+    } finally {
+        Remove-Item Env:QV_BASE_BOOTSTRAP_COMPLETED -ErrorAction SilentlyContinue
+    }
     exit $LASTEXITCODE
 }
 
 
 $stateExists = Test-Path -LiteralPath $statePath -PathType Leaf
-if (-not $stateExists -and $commandName -ne 'doctor') { Write-QVNotReady; exit 2 }
-
-$pythonUsable = $false
-if ((Test-Path -LiteralPath $python -PathType Leaf) -and (Test-Path -LiteralPath $cli -PathType Leaf)) {
-    & $python -B -c 'import sys' 2>$null
-    $pythonUsable = ($LASTEXITCODE -eq 0)
-}
-if ($commandName -eq 'doctor' -and -not $stateExists) {
-    $nativeDoctorReady = Write-QVNativeDoctor
-    if ($nativeDoctorReady) { exit 0 }
-    exit 2
-}
-if ($commandName -eq 'doctor' -and $stateExists -and -not $pythonUsable) {
-    Write-Host '✗ Setup'
-    Write-Host '  - The prepared project environment is unavailable or incomplete.'
-    Write-Host ''
+$basePython = Find-QVBasePython
+if (-not $basePython) {
+    if ($commandName -eq 'doctor' -and -not $stateExists) {
+        $nativeDoctorReady = Write-QVNativeDoctor
+        if ($nativeDoctorReady) { exit 0 }
+        exit 2
+    }
+    Write-Host "QuantVex's managed runtime is unavailable."
     Write-Host "What you can do: Run 'quantvex setup' to repair the project environment."
     exit 2
 }
-if (-not $pythonUsable) {
-    if ($commandName -eq 'start') {
-        Write-Host "QuantVex needs attention before it can start."
-        Write-Host "What you can do: Run 'quantvex doctor' to diagnose the issue."
-    } else {
-        Write-Host "QuantVex's project environment is unavailable."
-        Write-Host "What you can do: Run 'quantvex doctor' to diagnose the issue."
-    }
-    exit 2
-}
+if (-not $stateExists -and $commandName -ne 'doctor') { Write-QVNotReady; exit 2 }
 
 $cliArgs = @($args)
-& $python -B $cli @cliArgs
+& $basePython -B $cli @cliArgs
 exit $LASTEXITCODE

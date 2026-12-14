@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "mode": "default",
+  "colors": {
+    "primary": { "rgb": [16, 165, 188] },
+    "secondary": { "rgb": [28, 124, 79] }
+  }
+}

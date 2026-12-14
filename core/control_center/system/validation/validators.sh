@@ -1,4 +1,4 @@
-﻿#!/bin/sh
+#!/bin/sh
 # Read-only POSIX validators shared by Setup, Doctor, and other CLI callers.
 
 qv_validation_extract_field() {

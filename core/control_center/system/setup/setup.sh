@@ -7,6 +7,7 @@ if [ "${1:-}" = "--identity-only" ]; then IDENTITY_ONLY=1; shift; fi
 
 SCRIPT_DIR="$(CDPATH= cd -P "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(CDPATH= cd -P "$SCRIPT_DIR/../../../.." && pwd)"
+. "$PROJECT_ROOT/core/launcher/posix/encoding.sh"
 LOG_DIR="$PROJECT_ROOT/data/logs"
 mkdir -p "$LOG_DIR"
 LOG_FILE="$LOG_DIR/setup-$(date +%Y%m%d-%H%M%S)-$$.log"
@@ -103,8 +104,6 @@ if qv_validate_system_info "$SYSTEM_INFO_PATH" "$current_os" "$current_architect
   execution_environment=$current_execution_environment
   platform="$os-$architecture"
 else
-  system_info_changed=1
-
   MODULE="$SCRIPT_DIR/system_detection/system_detection.sh"
   [ -f "$MODULE" ] || {
     echo 'QuantVex system detection module is missing.' >&2
@@ -177,14 +176,9 @@ if ! qv_validate_project_registration "$REGISTRATION_DIR/registration.json" "$PR
   exit 3
 fi
 
-project_registration_action=$(qv_json_string_field "$PROJECT_REGISTRATION_RESULT" action)
-project_registration_changed=0
-[ "$project_registration_action" = reused ] || project_registration_changed=1
 if [ "$IDENTITY_ONLY" -eq 1 ]; then exit 0; fi
 
-if [ "$system_info_changed" -eq 1 ] || [ "$project_registration_changed" -eq 1 ]; then
-  printf "Let's get QuantVex ready...\n"
-  [ "$system_info_changed" -eq 0 ] || printf '%s\n' '✓ System identified'
-  [ "$project_registration_changed" -eq 0 ] || printf '%s\n' '✓ Project registered'
-fi
+# Report successful identity validation on every explicit Setup run, including
+# when the existing host and project registration records are reused.
+printf '%s\n' '✓ System identified' '✓ Project registered'
 exit 0

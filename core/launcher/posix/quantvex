@@ -3,6 +3,7 @@
 # Command validation and readiness checks are barriers; only setup may prepare or repair.
 set -eu
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
+. "$SCRIPT_DIR/encoding.sh"
 ROOT=$(CDPATH= cd -P "$SCRIPT_DIR/../../.." && pwd)
 ENV_ROOT="$ROOT/essentials/runtime"
 BOOTSTRAP="$ENV_ROOT/bootstrap.sh"
@@ -69,6 +70,24 @@ if [ "$PROFILE_VALID" -ne 1 ]; then
   sh "$IDENTITY_HELPER" "$ROOT"
 fi
 SETUP_ORCHESTRATOR="$ROOT/core/control_center/system/setup/setup.sh"
+MANIFEST="$ENV_ROOT/manifests/bootstrap_manifest.json"
+BASE_PYTHON=""
+
+qv_find_base_python() {
+  expected_version=$(sed -n 's/.*"python_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$MANIFEST" | head -n 1)
+  [ -n "$expected_version" ] || return 1
+  [ -d "$ENV_ROOT/python" ] || return 1
+  BASE_PYTHON=$(find "$ENV_ROOT/python" \( -type f -o -type l \) \( -name python -o -name python3 -o -name "python$expected_version" \) -print 2>/dev/null |
+    while IFS= read -r candidate; do
+      case "$candidate" in "$ENV_ROOT/python"/*) ;; *) continue ;; esac
+      [ -x "$candidate" ] || continue
+      if "$candidate" -I -S -c 'import platform,sys; sys.exit(0 if platform.python_version()==sys.argv[1] else 1)' "$expected_version" >/dev/null 2>&1; then
+        printf '%s\n' "$candidate"
+        break
+      fi
+    done)
+  [ -n "$BASE_PYTHON" ]
+}
 
 qv_unknown_command() {
   printf '%s\n' "Oops! I couldn't recognize that command." "What you can do: Run 'quantvex help' to explore the available commands."
@@ -190,13 +209,18 @@ QV_HELP
 fi
 
 if [ "$COMMAND" = setup ]; then
-  [ -f "$SETUP_ORCHESTRATOR" ] || { echo 'QuantVex setup orchestrator is missing.' >&2; exit 2; }
-  sh "$SETUP_ORCHESTRATOR"
-  [ -f "$BOOTSTRAP" ] || { echo 'QuantVex bootstrap is missing.' >&2; exit 2; }
-  sh "$BOOTSTRAP"
-  [ -x "$PYTHON" ] || { echo 'Project virtual environment Python was not created.' >&2; exit 2; }
   [ -f "$CLI" ] || { echo 'QuantVex Python CLI is missing.' >&2; exit 2; }
-  exec "$PYTHON" -B "$CLI" setup
+  if qv_find_base_python; then
+    if "$BASE_PYTHON" -B "$CLI" --check-awake >/dev/null 2>&1; then
+      exec "$BASE_PYTHON" -B "$CLI" --check-awake
+    fi
+  else
+    printf "Let's get QuantVex ready...\n"
+    [ -f "$BOOTSTRAP" ] || { echo 'QuantVex bootstrap is missing.' >&2; exit 2; }
+    QV_BOOTSTRAP_BASE_ONLY=1 sh "$BOOTSTRAP"
+    qv_find_base_python || { echo 'Managed base Python could not be prepared.' >&2; exit 2; }
+  fi
+  exec "$BASE_PYTHON" -B "$CLI" setup
 fi
 
 if [ ! -f "$STATE" ] && [ "$COMMAND" != doctor ]; then
@@ -204,27 +228,23 @@ if [ ! -f "$STATE" ] && [ "$COMMAND" != doctor ]; then
   exit 2
 fi
 
-PYTHON_OK=0
-if [ -x "$PYTHON" ] && [ -f "$CLI" ] && "$PYTHON" -B -c 'import sys' >/dev/null 2>&1; then
-  PYTHON_OK=1
-fi
-
-if [ "$COMMAND" = doctor ] && [ ! -f "$STATE" ]; then
-  qv_native_doctor
-  exit $?
-fi
-if [ "$COMMAND" = doctor ] && [ -f "$STATE" ] && [ "$PYTHON_OK" -ne 1 ]; then
-  printf '%s\n' '✗ Setup' '  - The prepared project environment is unavailable or incomplete.' '' "What you can do: Run 'quantvex setup' to repair the project environment."
-  exit 2
-fi
-if [ "$PYTHON_OK" -ne 1 ]; then
-  if [ "$COMMAND" = start ]; then
-    printf '%s\n' 'QuantVex needs attention before it can start.' "What you can do: Run 'quantvex doctor' to diagnose the issue."
+if ! qv_find_base_python; then
+  if [ "$COMMAND" = doctor ] && [ ! -f "$STATE" ]; then
+    qv_native_doctor
+    exit $?
+  fi
+  if [ "$COMMAND" = doctor ]; then
+    printf '%s\n' '✗ Setup' '  - The managed base Python runtime is unavailable.' '' "What you can do: Run 'quantvex setup' to repair the project environment."
   else
-    printf '%s\n' "QuantVex's project environment is unavailable." "What you can do: Run 'quantvex doctor' to diagnose the issue."
+    printf '%s\n' "QuantVex's managed runtime is unavailable." "What you can do: Run 'quantvex setup' to repair the project environment."
   fi
   exit 2
 fi
 
+if [ ! -f "$STATE" ] && [ "$COMMAND" != doctor ]; then
+  qv_not_ready
+  exit 2
+fi
+
 shift
-exec "$PYTHON" -B "$CLI" "$COMMAND" "$@"
+exec "$BASE_PYTHON" -B "$CLI" "$COMMAND" "$@"

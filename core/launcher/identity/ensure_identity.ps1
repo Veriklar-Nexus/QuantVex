@@ -7,7 +7,6 @@ $projectRegistrationPath = Join-Path $registrationDirectory 'registration.json'
 $setupScript = Join-Path $ProjectRoot 'core\control_center\system\setup\setup.ps1'
 $systemModule = Join-Path $ProjectRoot 'core\control_center\system\setup\system_detection\system_detection.psm1'
 $validatorModule = Join-Path $ProjectRoot 'core\control_center\system\validation\validators.psm1'
-$projectValidatorModule = Join-Path $ProjectRoot 'core\control_center\system\validation\validators.psm1'
 foreach ($required in @($setupScript, $systemModule, $validatorModule)) {
     if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
         Write-Error 'QuantVex project identity components are incomplete.'
