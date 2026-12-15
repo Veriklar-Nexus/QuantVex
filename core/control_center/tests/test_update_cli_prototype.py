@@ -41,7 +41,7 @@ class UpdateCLITests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Update cancelled.", output)
 
-    def test_main_selection_does_not_require_dev_directory(self):
+    def test_main_selection_dispatches_without_dev_directory(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(cli, "ROOT", Path(temp)), patch.object(
             cli, "_check_main_updates", return_value=0
         ) as check:
@@ -72,7 +72,6 @@ class UpdateCLITests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            (root / "dev").mkdir()
             with patch.object(cli, "ROOT", root), patch(
                 "core.control_center.update.orchestrator.check_for_main_updates",
                 return_value=SimpleNamespace(main=result),
@@ -94,7 +93,6 @@ class UpdateCLITests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            (root / "dev").mkdir()
             with patch.object(cli, "ROOT", root), patch(
                 "core.control_center.update.orchestrator.check_for_main_updates",
                 return_value=SimpleNamespace(main=result),

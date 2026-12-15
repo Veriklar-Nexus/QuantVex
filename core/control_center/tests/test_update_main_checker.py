@@ -46,9 +46,10 @@ class MainCheckerTests(unittest.TestCase):
         }
 
     def run_git(self, *, dirty=False):
-        head = Mock(returncode=0, stdout=self.local_sha + "\n", stderr="")
-        status = Mock(returncode=0, stdout=" M local.py\n" if dirty else "", stderr="")
-        return [head, status]
+        origin = Mock(returncode=0, stdout="https://github.com/Veriklar-Nexus/QuantVex.git", stderr="")
+        head = Mock(returncode=0, stdout=self.local_sha, stderr="")
+        status = Mock(returncode=0, stdout=" M local.py" if dirty else "", stderr="")
+        return [origin, head, status]
 
     def test_reports_current_when_exact_commit_matches(self):
         with tempfile.TemporaryDirectory() as temp, patch(
@@ -87,8 +88,12 @@ class MainCheckerTests(unittest.TestCase):
             digest = hashlib.sha256(b"installed source").hexdigest()
             write_revision_state(root, self.local_sha, {"core/app.py": digest})
             with patch(
-                "core.control_center.update.revision_state.subprocess.run",
-                return_value=Mock(returncode=0, stdout=b"", stderr=b""),
+                "core.control_center.update.main_checker.subprocess.run",
+                side_effect=[
+                    Mock(returncode=0, stdout="https://github.com/Veriklar-Nexus/QuantVex.git", stderr=""),
+                    Mock(returncode=0, stdout=b"", stderr=b""),
+                    Mock(returncode=0, stdout=b"", stderr=b""),
+                ],
             ), patch(
                 "core.control_center.update.main_checker.urlopen",
                 return_value=FakeResponse(self.payload(self.local_sha)),
@@ -99,11 +104,21 @@ class MainCheckerTests(unittest.TestCase):
         self.assertFalse(result.working_tree_dirty)
 
     def test_rejects_missing_local_git_revision(self):
+        origin = Mock(returncode=0, stdout="https://github.com/Veriklar-Nexus/QuantVex.git", stderr="")
         failed = Mock(returncode=128, stdout="", stderr="not a git repository")
         with tempfile.TemporaryDirectory() as temp, patch(
             "core.control_center.update.main_checker.subprocess.run",
-            return_value=failed,
+            side_effect=[origin, failed],
         ), self.assertRaises(MainCheckError):
+            check_latest_main(Path(temp))
+
+
+    def test_rejects_non_official_git_origin(self):
+        foreign = Mock(returncode=0, stdout="https://example.com/other/repo.git", stderr="")
+        with tempfile.TemporaryDirectory() as temp, patch(
+            "core.control_center.update.main_checker.subprocess.run",
+            return_value=foreign,
+        ), self.assertRaisesRegex(MainCheckError, "official QuantVex repository"):
             check_latest_main(Path(temp))
 
     def test_rejects_oversized_github_response(self):

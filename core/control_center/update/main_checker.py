@@ -39,8 +39,32 @@ class MainCheckResult:
         return self.status == "available"
 
 
+def _validate_official_origin(project_root: Path) -> None:
+    """Require this checkout to originate from the official QuantVex repository."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(project_root), "config", "--get", "remote.origin.url"],
+            capture_output=True, text=True, timeout=8, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise MainCheckError("Could not verify the QuantVex checkout origin.") from exc
+    origin = result.stdout.strip().rstrip("/")
+    accepted = {
+        f"https://github.com/{GITHUB_REPOSITORY}.git".casefold(),
+        f"https://github.com/{GITHUB_REPOSITORY}".casefold(),
+        f"git@github.com:{GITHUB_REPOSITORY}.git".casefold(),
+        f"git@github.com:{GITHUB_REPOSITORY}".casefold(),
+        f"ssh://git@github.com/{GITHUB_REPOSITORY}.git".casefold(),
+        f"ssh://git@github.com/{GITHUB_REPOSITORY}".casefold(),
+    }
+    if result.returncode != 0 or origin.casefold() not in accepted:
+        raise MainCheckError(
+            "Main updates are available only for a Git checkout of the official QuantVex repository."
+        )
+
 def _local_revision(project_root: Path) -> tuple[str, bool]:
     """Read the installed Main revision and detect edits against its file baseline."""
+    _validate_official_origin(project_root)
     from .revision_state import RevisionStateError, load_revision_state, local_changes
 
     try:

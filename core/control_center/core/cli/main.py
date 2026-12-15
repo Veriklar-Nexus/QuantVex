@@ -603,10 +603,7 @@ def _clear_update_selection(line_count: int = 4) -> None:
 
 
 def _check_main_updates() -> int:
-    """Compare the installed developer checkout with the official Main commit."""
-    if not (ROOT / "dev").is_dir():
-        experience("The Main update channel is available only in developer installations.", good=False)
-        return 2
+    """Compare this official QuantVex Git checkout with the official Main commit."""
     from core.control_center.update.main_checker import MainCheckError
     from core.control_center.update.orchestrator import check_for_main_updates
 
