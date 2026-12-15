@@ -1,4 +1,4 @@
-﻿"""Offline tests for the interactive Update CLI."""
+"""Offline tests for the interactive Update CLI."""
 from __future__ import annotations
 
 import importlib
@@ -72,6 +72,7 @@ class UpdateCLITests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
+            (root / "dev").mkdir()
             with patch.object(cli, "ROOT", root), patch(
                 "core.control_center.update.orchestrator.check_for_main_updates",
                 return_value=SimpleNamespace(main=result),
@@ -93,6 +94,7 @@ class UpdateCLITests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
+            (root / "dev").mkdir()
             with patch.object(cli, "ROOT", root), patch(
                 "core.control_center.update.orchestrator.check_for_main_updates",
                 return_value=SimpleNamespace(main=result),

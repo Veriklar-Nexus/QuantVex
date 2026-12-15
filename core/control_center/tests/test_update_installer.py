@@ -16,7 +16,7 @@ from core.control_center.update.update_installer import (
 
 
 class MainUpdateInstallerTests(unittest.TestCase):
-    def test_applies_verified_files_and_syncs_pinned_packages_without_backup(self):
+    def test_applies_verified_files_and_defers_runtime_sync_to_setup(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             staging = root / "essentials/runtime/temp/update/main/stage"
@@ -65,8 +65,7 @@ class MainUpdateInstallerTests(unittest.TestCase):
                 result = install_main_update(download, root)
             self.assertEqual(old_cli.read_text(encoding="utf-8"), "new cli source")
             self.assertEqual(result.installed_files, len(files))
-            self.assertTrue(result.package_sync_performed)
-            sync.assert_called_once()
+            self.assertFalse(result.package_sync_performed)
             self.assertFalse((root / "backup").exists())
 
     def test_refuses_staged_source_changed_after_download_verification(self):

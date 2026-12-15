@@ -1,4 +1,4 @@
-﻿"""Parent controller for the staged QuantVex update workflow."""
+"""Parent controller for the staged QuantVex update workflow."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -68,9 +68,15 @@ def run_main_update(
     downloaded = download_selected_main(main, project_root)
     if progress:
         progress("Verifying the downloaded source and preparing staged replacements...")
+    from .backup_manager import run_backup_placeholder
+    run_backup_placeholder(progress)
     installed = install_main_update(downloaded, project_root, progress=progress)
     if progress:
-        progress("Running post-update environment verification...")
+        progress("Reconciling the updated Python runtime and application dependencies...")
+    from core.control_center.setup.orchestrator import SetupOrchestrator
+    SetupOrchestrator(project_root, progress=progress).run()
+    if progress:
+        progress("Running post-update environment and application verification...")
     verification = verify_updated_installation(project_root)
 
     from .revision_state import load_revision_state, write_revision_state

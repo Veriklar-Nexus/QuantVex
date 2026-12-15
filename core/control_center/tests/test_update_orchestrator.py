@@ -55,12 +55,14 @@ class MainUpdateOrchestrationTests(unittest.TestCase):
                 patch.object(orchestrator, "download_selected_main", return_value=downloaded) as download,
                 patch.object(orchestrator, "install_main_update", return_value=installed) as install,
                 patch.object(orchestrator, "verify_updated_installation", return_value=verified) as verify,
+                patch("core.control_center.setup.orchestrator.SetupOrchestrator.run") as setup,
                 patch("core.control_center.update.revision_state.load_revision_state", return_value=None),
                 patch("core.control_center.update.revision_state.write_revision_state") as write_state,
             ):
                 result = orchestrator.run_main_update(main, root)
             download.assert_called_once_with(main, root)
             install.assert_called_once_with(downloaded, root, progress=None)
+            setup.assert_called_once()
             verify.assert_called_once_with(root)
             write_state.assert_called_once_with(root, "b" * 40, {"core/app.py": "c" * 64})
             self.assertIs(result.downloaded, downloaded)

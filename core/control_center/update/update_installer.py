@@ -1,4 +1,4 @@
-﻿"""Apply a staged Main source snapshot without a pre-update backup.
+"""Apply a staged Main source snapshot without a pre-update backup.
 
 This is a deliberately temporary installer mode. It preserves Git metadata,
 user data, developer files, and locally modified tracked files. It cannot roll
@@ -95,6 +95,7 @@ def _read_json(path: Path, label: str) -> dict:
 
 
 def _validate_pins(source: Path, root: Path) -> tuple[str, str, Path]:
+    """Validate incoming pins; Setup reconciles them after source installation."""
     manifest_path = source / "essentials/runtime/manifests/bootstrap_manifest.json"
     manifest = _read_json(manifest_path, "environment manifest")
     python_version = manifest.get("python_version")
@@ -102,37 +103,17 @@ def _validate_pins(source: Path, root: Path) -> tuple[str, str, Path]:
     lock_relative = manifest.get("dependency_lock")
     if not isinstance(python_version, str) or not python_version or not isinstance(uv_version, str) or not uv_version:
         raise UpdateInstallError("The staged environment manifest does not define pinned Python and uv versions.")
-    if not isinstance(lock_relative, str) or not lock_relative or ".." in Path(lock_relative).parts or Path(lock_relative).is_absolute():
-        raise UpdateInstallError("The staged environment manifest contains an unsafe dependency lock path.")
-    lock = source / "essentials/runtime" / lock_relative
+    lock_path = Path(lock_relative) if isinstance(lock_relative, str) else Path()
+    if not isinstance(lock_relative, str) or not lock_relative or lock_path.is_absolute() or ".." in lock_path.parts or "\\" in lock_relative:
+        raise UpdateInstallError("The staged dependency lock path is unsafe.")
+    lock = source / "essentials/runtime" / lock_path
     if not lock.is_file():
         raise UpdateInstallError("The staged dependency lockfile is missing.")
     lines = [line.strip() for line in lock.read_text(encoding="utf-8-sig").splitlines() if line.strip() and not line.lstrip().startswith("#")]
     if not lines or any("==" not in line for line in lines):
         raise UpdateInstallError("The staged dependency lockfile contains an unpinned or unsupported requirement.")
-
-    current_python = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
-    if current_python != python_version:
-        raise UpdateInstallError(
-            f"This update pins Python {python_version}, but the running updater uses {current_python}. "
-            "Pinned Python runtime replacement is not yet implemented; no project files were changed."
-        )
-    env = root / "essentials/runtime"
-    runtime = get_platform_info()
-    uv = env / "tools/uv" / runtime.uv_executable
-    venv_python = env / "environment" / ".venv" / runtime.scripts_directory / runtime.python_executable
-    if not uv.is_file() or not venv_python.is_file():
-        raise UpdateInstallError("The project-local Python environment or uv tool is missing; run QuantVex setup first.")
-    try:
-        uv_probe = subprocess.run([str(uv), "--version"], capture_output=True, text=True, timeout=10, check=False)
-        py_probe = subprocess.run([str(venv_python), "-B", "-c", "import platform; print(platform.python_version())"], capture_output=True, text=True, timeout=10, check=False)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise UpdateInstallError("Could not verify the installed project-local runtime.") from exc
-    if uv_probe.returncode != 0 or uv_probe.stdout.strip() != f"uv {uv_version}":
-        raise UpdateInstallError(f"Installed uv does not match the staged pinned version {uv_version}.")
-    if py_probe.returncode != 0 or py_probe.stdout.strip() != python_version:
-        raise UpdateInstallError(f"Installed project Python does not match the staged pinned version {python_version}.")
     return python_version, uv_version, lock
+
 
 
 def install_main_update(
@@ -140,8 +121,9 @@ def install_main_update(
     project_root: Path,
     *,
     progress: Callable[[str], None] | None = None,
+    preserve_local_changes: bool = True,
 ) -> InstallResult:
-    """Install a verified Main snapshot, temporarily bypassing backup creation."""
+    """Apply verified source files; runtime reconciliation is delegated to Setup."""
     try:
         root = Path(project_root).resolve(strict=True)
         source = download.source_directory.resolve(strict=True)
@@ -170,11 +152,15 @@ def install_main_update(
     python_version, uv_version, _ = _validate_pins(source, root)
     from .revision_state import RevisionStateError, load_revision_state, local_changes
 
-    try:
-        revision_state = load_revision_state(root)
-        changed = local_changes(root, revision_state)
-    except RevisionStateError as exc:
-        raise UpdateInstallError(str(exc)) from exc
+    if preserve_local_changes:
+        try:
+            revision_state = load_revision_state(root)
+            changed = local_changes(root, revision_state)
+        except RevisionStateError as exc:
+            raise UpdateInstallError(str(exc)) from exc
+    else:
+        revision_state = None
+        changed = set()
     critical_paths = {
         "essentials/runtime/manifests/bootstrap_manifest.json",
         "essentials/runtime/manifests/application-requirements.lock",
@@ -227,8 +213,13 @@ def install_main_update(
             prepared.append((temporary, destination, relative))
         if progress:
             progress("Applying the staged update files...")
-        for temporary, destination, relative in prepared:
-            os.replace(temporary, destination)
+        batch_size = 100
+        for offset in range(0, len(prepared), batch_size):
+            batch = prepared[offset:offset + batch_size]
+            if progress:
+                progress(f"Applying update batch {offset // batch_size + 1} of {(len(prepared) + batch_size - 1) // batch_size} ({len(batch)} files)...")
+            for temporary, destination, relative in batch:
+                os.replace(temporary, destination)
     except (OSError, UpdateInstallError) as exc:
         for temporary, _, _ in prepared:
             try:
@@ -238,28 +229,6 @@ def install_main_update(
         if isinstance(exc, UpdateInstallError):
             raise
         raise UpdateInstallError("The update could not be fully applied. Backup/rollback is not enabled in this temporary mode.") from exc
-
-    # Sync dependencies only after the new source and lockfile are in place.
-    env = root / "essentials/runtime"
-    runtime = get_platform_info()
-    uv = env / "tools/uv" / runtime.uv_executable
-    venv_python = env / "environment" / ".venv" / runtime.scripts_directory / runtime.python_executable
-    manifest = _read_json(source / "essentials/runtime/manifests/bootstrap_manifest.json", "environment manifest")
-    lock_target = env / manifest["dependency_lock"]
-    if not lock_target.is_file():
-        raise UpdateInstallError("The updated dependency lockfile was not installed at its declared location.")
-    if progress:
-        progress("Synchronizing the pinned project dependencies...")
-    sync = subprocess.run(
-        [str(uv), "pip", "sync", "--python", str(venv_python), str(lock_target)],
-        cwd=root, capture_output=True, text=True, timeout=600, check=False,
-    )
-    if sync.returncode != 0:
-        detail = (sync.stderr or sync.stdout).strip()[-MAX_SYNC_OUTPUT:]
-        raise UpdateInstallError(
-            "Source files were updated, but pinned package synchronization failed. "
-            "Backup/rollback is not enabled in this temporary mode. " + detail
-        )
 
     version_file = root / "core/control_center/app/version.json"
     version_info = _read_json(version_file, "installed version metadata")
@@ -271,5 +240,5 @@ def install_main_update(
         preserved_local_files=tuple(sorted(preserved)),
         python_version=python_version,
         uv_version=uv_version,
-        package_sync_performed=True,
+        package_sync_performed=False,
     )

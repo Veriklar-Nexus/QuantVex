@@ -1,5 +1,8 @@
-﻿"""Child 3 placeholder: create and verify the pre-update backup."""
+"""Explicit placeholder for the future verified pre-update backup stage."""
+from __future__ import annotations
+from collections.abc import Callable
 
-
-def create_verified_backup(*_args, **_kwargs):
-    raise NotImplementedError("Update Child 3 (Backup Manager) has not been implemented yet.")
+def run_backup_placeholder(progress: Callable[[str], None] | None = None) -> None:
+    """Reserve the backup gate without creating or claiming a backup."""
+    if progress:
+        progress("Backup stage is reserved and currently skipped; rollback is unavailable.")
