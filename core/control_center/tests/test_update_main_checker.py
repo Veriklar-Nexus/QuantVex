@@ -103,6 +103,24 @@ class MainCheckerTests(unittest.TestCase):
         self.assertEqual(result.current_commit, self.local_sha)
         self.assertFalse(result.working_tree_dirty)
 
+
+    def test_fallback_dirty_detection_ignores_product_version_metadata(self):
+        commands = [
+            Mock(returncode=0, stdout="https://github.com/Veriklar-Nexus/QuantVex.git", stderr=""),
+            Mock(returncode=0, stdout=self.local_sha, stderr=""),
+            Mock(returncode=0, stdout=" M core/control_center/app/version.json", stderr=""),
+        ]
+        with tempfile.TemporaryDirectory() as temp, patch(
+            "core.control_center.update.main_checker.subprocess.run",
+            side_effect=commands,
+        ), patch(
+            "core.control_center.update.main_checker.urlopen",
+            return_value=FakeResponse(self.payload(self.local_sha)),
+        ):
+            result = check_latest_main(Path(temp))
+        self.assertEqual(result.status, "current")
+        self.assertFalse(result.working_tree_dirty)
+
     def test_rejects_missing_local_git_revision(self):
         origin = Mock(returncode=0, stdout="https://github.com/Veriklar-Nexus/QuantVex.git", stderr="")
         failed = Mock(returncode=128, stdout="", stderr="not a git repository")

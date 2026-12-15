@@ -26,15 +26,16 @@ class UpdateCLITests(unittest.TestCase):
 
     def test_bare_update_prompts_then_runs_release_check(self):
         with patch.object(cli, "_check_release_updates", return_value=0) as check:
-            code, output = self.run_update([], choice="1")
+            code, output = self.run_update([], choice="2")
         self.assertEqual(code, 0)
         self.assertIn("Choose an update channel:", output)
-        self.assertIn("  1. Release  - Official published releases", output)
-        self.assertIn("  2. Main     - Latest commit from the public Main branch", output)
+        self.assertIn("  1. Main    - Latest commit from the public Main branch", output)
+        self.assertIn("  2. Alpha   - Latest official Alpha release", output)
+        self.assertIn("  3. Beta    - Latest official Beta release", output)
+        self.assertIn("  4. Stable  - Latest official Stable release", output)
         self.assertIn("  Press Esc to Exit", output)
-        self.assertIn("Select channel [1/2]:", output)
-        self.assertNotIn("--release", output)
-        check.assert_called_once_with()
+        self.assertIn("Select channel [1/2/3/4]:", output)
+        check.assert_called_once_with("alpha")
 
     def test_bare_update_escape_cancels_without_changes(self):
         code, output = self.run_update([], choice="\x1b")
@@ -45,7 +46,7 @@ class UpdateCLITests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, patch.object(cli, "ROOT", Path(temp)), patch.object(
             cli, "_check_main_updates", return_value=0
         ) as check:
-            code, output = self.run_update([], choice="2")
+            code, output = self.run_update([], choice="1")
         self.assertEqual(code, 0)
         self.assertNotIn("dev/", output)
         check.assert_called_once_with()
@@ -56,7 +57,7 @@ class UpdateCLITests(unittest.TestCase):
             with patch.object(cli, "ROOT", root), patch.object(
                 cli, "_check_main_updates", return_value=0
             ) as check:
-                code, output = self.run_update([], choice="2")
+                code, output = self.run_update([], choice="1")
         self.assertEqual(code, 0)
         self.assertIn("Choose an update channel:", output)
         check.assert_called_once_with()
@@ -118,10 +119,14 @@ class UpdateCLITests(unittest.TestCase):
             release_name="QuantVex Release",
             release_url="https://github.com/Veriklar-Nexus/QuantVex/releases/tag/v0.0.2",
         )
+        catalog = SimpleNamespace(
+            releases=(SimpleNamespace(stage="Stable", result=result),),
+            has_published_releases=True,
+        )
         with patch.object(cli, "load_version", return_value={"version": "0.0.1-alpha.1"}), patch(
-            "core.control_center.update.release_checker.check_latest_release",
-            return_value=result,
-        ), patch(
+            "core.control_center.update.release_checker.check_available_releases",
+            return_value=catalog,
+        ) as check, patch(
             "core.control_center.update.orchestrator.download_selected_release"
         ) as download, patch.object(cli, "_read_update_selection_key", return_value="\x1b"):
             output = io.StringIO()
@@ -129,11 +134,31 @@ class UpdateCLITests(unittest.TestCase):
                 code = cli._check_release_updates()
         self.assertEqual(code, 0)
         self.assertIn("New Update Available.", output.getvalue())
-        self.assertIn("1) Update to 0.0.2", output.getvalue())
+        self.assertIn("1) Update to Stable 0.0.2", output.getvalue())
         self.assertIn("Press Esc to Exit", output.getvalue())
         self.assertIn("Update cancelled. Nothing was changed.", output.getvalue())
         self.assertNotIn("Installed version:", output.getvalue())
-        download.assert_not_called()
+        check.assert_called_once_with("0.0.1-alpha.1")
+
+
+    def test_release_channel_checks_only_the_selected_published_stage(self):
+        for channel, stage in (("alpha", "Alpha"), ("beta", "Beta"), ("stable", "Stable")):
+            with self.subTest(channel=channel):
+                result = SimpleNamespace(latest_version="1.2.3")
+                catalog = SimpleNamespace(
+                    releases=(SimpleNamespace(stage=stage, result=result),),
+                    has_published_releases=True,
+                )
+                with patch.object(cli, "load_version", return_value={"version": "1.0.0"}), patch(
+                    "core.control_center.update.release_checker.check_available_releases",
+                    return_value=catalog,
+                ) as check, patch.object(cli, "_read_update_selection_key", return_value="\x1b"):
+                    output = io.StringIO()
+                    with redirect_stdout(output):
+                        code = cli._check_release_updates(channel)
+                self.assertEqual(code, 0)
+                self.assertIn(f"Update to {stage} 1.2.3", output.getvalue())
+                check.assert_called_once_with("1.0.0")
 
     def test_main_selection_runs_update_action_only_after_confirmation(self):
         with patch.object(cli, "_read_update_selection_key", return_value="1"):
@@ -178,25 +203,25 @@ class UpdateCLITests(unittest.TestCase):
         ):
             selected = cli._select_update_channel()
         self.assertIsNone(selected)
-        self.assertIn("\r\x1b[5A\x1b[J", terminal.getvalue())
+        self.assertIn("\r\x1b[7A\x1b[J", terminal.getvalue())
 
     def test_enter_has_no_effect_and_keeps_menu_open(self):
         with (
-            patch.object(cli, "_read_update_selection_key", side_effect=["\r", "2"]),
+            patch.object(cli, "_read_update_selection_key", side_effect=["\r", "1"]),
             tempfile.TemporaryDirectory() as temp,
             patch.object(cli, "ROOT", Path(temp)),
             patch.object(cli, "_check_main_updates", return_value=0) as check,
         ):
             code, output = self.run_update([])
         self.assertEqual(code, 0)
-        self.assertIn("Select channel [1/2]:", output)
+        self.assertIn("Select channel [1/2/3/4]:", output)
         check.assert_called_once_with()
 
     def test_invalid_selection_shows_prompt_again(self):
         with patch.object(cli, "_read_update_selection_key", side_effect=["9", "\x1b"]):
             code, output = self.run_update([])
         self.assertEqual(code, 0)
-        self.assertIn("Invalid selection. Choose 1, 2, or press Esc:", output)
+        self.assertIn("Invalid selection. Choose 1, 2, 3, 4, or press Esc:", output)
         self.assertIn("Update cancelled.", output)
 
 

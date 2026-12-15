@@ -11,6 +11,8 @@ from typing import Any
 from .hashing import sha256_file
 
 STATE_RELATIVE = Path("data/registration/main_revision.json")
+# Product version metadata belongs to published releases, never to Main revisions.
+MAIN_EXCLUDED_PATHS = frozenset({"core/control_center/app/version.json"})
 
 
 class RevisionStateError(RuntimeError):
@@ -83,11 +85,15 @@ def local_changes(project_root: Path, baseline: dict[str, Any] | None) -> set[st
         changed = set()
         for record in result.stdout.split("\0"):
             if record and len(record) >= 4 and record[3:]:
-                changed.add(record[3:].replace("\\", "/"))
+                relative = record[3:].replace("\\", "/")
+                if relative not in MAIN_EXCLUDED_PATHS:
+                    changed.add(relative)
         return changed
 
     changed: set[str] = set()
     for relative, expected in baseline["files"].items():
+        if relative in MAIN_EXCLUDED_PATHS:
+            continue
         path = root.joinpath(*relative.split("/"))
         if not path.is_file():
             changed.add(relative)
@@ -101,11 +107,8 @@ def local_changes(project_root: Path, baseline: dict[str, Any] | None) -> set[st
 
     # New tracked or untracked files that are not part of the installed
     # baseline must not be overwritten by an incoming snapshot.
-    for relative in _git_paths(root):
-        if relative not in baseline["files"]:
-            changed.add(relative)
-    for relative in _git_paths(root, untracked=True):
-        if relative not in baseline["files"]:
+    for relative in _git_paths(root) | _git_paths(root, untracked=True):
+        if relative not in baseline["files"] and relative not in MAIN_EXCLUDED_PATHS:
             changed.add(relative)
     return changed
 
@@ -118,7 +121,7 @@ def write_revision_state(project_root: Path, commit: str, files: dict[str, str])
         "schema_version": 1,
         "product": "QuantVex",
         "commit": commit,
-        "files": dict(sorted(files.items())),
+        "files": dict(sorted((name, digest) for name, digest in files.items() if name not in MAIN_EXCLUDED_PATHS)),
     }
     temporary = target.with_name(target.name + f".{os.getpid()}.tmp")
     try:

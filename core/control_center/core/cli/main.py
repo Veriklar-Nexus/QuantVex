@@ -665,21 +665,23 @@ def _read_update_selection_key() -> str:
 
 
 def _select_update_channel() -> str | None:
-    """Ask for a channel on every bare update invocation."""
+    """Ask for a specific update source on every bare update invocation."""
     print("Choose an update channel:")
-    print("  1. Release  - Official published releases")
-    print("  2. Main     - Latest commit from the public Main branch")
+    print("  1. Main    - Latest commit from the public Main branch")
+    print("  2. Alpha   - Latest official Alpha release")
+    print("  3. Beta    - Latest official Beta release")
+    print("  4. Stable  - Latest official Stable release")
     print("  Press Esc to Exit")
-    print("Select channel [1/2]: ", end="", flush=True)
-    menu_line_count = 4
+    print("Select channel [1/2/3/4]: ", end="", flush=True)
+    menu_line_count = 6
     try:
         while True:
             choice = _read_update_selection_key()
             if choice in ("", "\r", "\n"):
                 continue
-            if choice in ("1", "2", "\x1b"):
+            if choice in ("1", "2", "3", "4", "\x1b"):
                 break
-            print("\nInvalid selection. Choose 1, 2, or press Esc: ", end="", flush=True)
+            print("\nInvalid selection. Choose 1, 2, 3, 4, or press Esc: ", end="", flush=True)
             menu_line_count += 1
     except (EOFError, KeyboardInterrupt):
         _clear_update_selection(menu_line_count)
@@ -687,12 +689,10 @@ def _select_update_channel() -> str | None:
         return None
 
     _clear_update_selection(menu_line_count)
-    if choice == "1":
-        return "release"
-    if choice == "2":
-        return "main"
-    print("Update cancelled. Nothing was changed.")
-    return None
+    if choice == "\x1b":
+        print("Update cancelled. Nothing was changed.")
+        return None
+    return {"1": "main", "2": "alpha", "3": "beta", "4": "stable"}[choice]
 
 
 def _select_available_update(version_label: str, *, update_action=None) -> int:
@@ -736,41 +736,48 @@ def _select_available_update(version_label: str, *, update_action=None) -> int:
     return 0
 
 
-def _check_release_updates() -> int:
-    """Compare the installed version with the latest official Release."""
+def _check_release_updates(channel: str = "stable") -> int:
+    """Compare the installed product version with one published release stage."""
     from core.control_center.update.release_checker import (
         ReleaseCheckError,
-        check_latest_release,
+        check_available_releases,
     )
+
+    stage_by_channel = {"alpha": "Alpha", "beta": "Beta", "stable": "Stable"}
+    stage = stage_by_channel.get(channel)
+    if stage is None:
+        experience("The selected release channel is not supported.", good=False)
+        return 2
 
     try:
         version = load_version()
-        result = check_latest_release(version["version"])
+        catalog = check_available_releases(version["version"])
     except ReleaseCheckError as exc:
-        experience(f"Could not check for QuantVex releases: {exc}", good=False)
+        experience(f"Could not check for QuantVex {stage} releases: {exc}", good=False)
         return 2
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        experience(f"Unable to check for QuantVex releases: {exc}", good=False)
+        experience(f"Unable to check for QuantVex {stage} releases: {exc}", good=False)
         return 2
 
-    if result.status == "none":
-        print("No official QuantVex release is available yet.")
+    selected = next((item.result for item in catalog.releases if item.stage == stage), None)
+    if selected is None:
+        if catalog.has_published_releases:
+            print(f"No newer official QuantVex {stage} release is available.")
+        else:
+            print("No official QuantVex release is available yet.")
         return 0
-    if result.status == "current":
-        print("Great! Your QuantVex is up to date.")
-        return 0
-    if result.status != "available" or not result.latest_version:
-        experience("The Release checker returned an unexpected result.", good=False)
+    if not selected.latest_version:
+        experience(f"The {stage} release checker returned an unexpected result.", good=False)
         return 2
 
-    return _select_available_update(result.latest_version)
+    return _select_available_update(f"{stage} {selected.latest_version}")
 
 
 def handle_update(command_args: list[str]) -> int:
     """Select a channel interactively and run its read-only version check."""
     if command_args:
         print("Usage: quantvex update")
-        print("Choose Release or Main from the interactive channel menu.")
+        print("Choose Main, Alpha, Beta, or Stable from the interactive channel menu.")
         return 2
 
     channel = _select_update_channel()
@@ -778,7 +785,7 @@ def handle_update(command_args: list[str]) -> int:
         return 0
     if channel == "main":
         return _check_main_updates()
-    return _check_release_updates()
+    return _check_release_updates(channel)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -836,7 +843,7 @@ Available Commands:
   quantvex setup      Prepare or repair the project environment.
   quantvex start      Start QuantVex.
   quantvex doctor     Diagnose Setup readiness and issues.
-  quantvex update     Choose Release or Main and check for updates.
+  quantvex update     Choose Main, Alpha, Beta, or Stable and check for updates.
 """
         )
         return 0

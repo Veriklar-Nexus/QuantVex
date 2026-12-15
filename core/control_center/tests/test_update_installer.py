@@ -19,6 +19,12 @@ class MainUpdateInstallerTests(unittest.TestCase):
     def test_applies_verified_files_and_defers_runtime_sync_to_setup(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
+            local_version = root / "core/control_center/app/version.json"
+            local_version.parent.mkdir(parents=True, exist_ok=True)
+            local_version.write_text(json.dumps({
+                "schema_version": 1, "product": "QuantVex", "version": "0.0.3-alpha1",
+                "release_stage": "alpha", "channel": "alpha",
+            }), encoding="utf-8")
             staging = root / "essentials/runtime/temp/update/main/stage"
             source = staging / "source"
             files = {
@@ -64,7 +70,9 @@ class MainUpdateInstallerTests(unittest.TestCase):
             ):
                 result = install_main_update(download, root)
             self.assertEqual(old_cli.read_text(encoding="utf-8"), "new cli source")
-            self.assertEqual(result.installed_files, len(files))
+            self.assertEqual(result.installed_files, len(files) - 1)
+            self.assertIn("core/control_center/app/version.json", result.preserved_local_files)
+            self.assertEqual(json.loads(local_version.read_text(encoding="utf-8"))["version"], "0.0.3-alpha1")
             self.assertFalse(result.package_sync_performed)
             self.assertFalse((root / "backup").exists())
 

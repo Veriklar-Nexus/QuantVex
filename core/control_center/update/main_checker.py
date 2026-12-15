@@ -65,7 +65,7 @@ def _validate_official_origin(project_root: Path) -> None:
 def _local_revision(project_root: Path) -> tuple[str, bool]:
     """Read the installed Main revision and detect edits against its file baseline."""
     _validate_official_origin(project_root)
-    from .revision_state import RevisionStateError, load_revision_state, local_changes
+    from .revision_state import MAIN_EXCLUDED_PATHS, RevisionStateError, load_revision_state, local_changes
 
     try:
         state = load_revision_state(project_root)
@@ -96,7 +96,13 @@ def _local_revision(project_root: Path) -> tuple[str, bool]:
         raise MainCheckError("Could not inspect the installed checkout's local changes.") from exc
     if status.returncode != 0:
         raise MainCheckError("Could not inspect the installed checkout's local changes.")
-    return revision, bool(status.stdout.strip())
+    changed_paths = {
+        line[3:].replace("\\", "/")
+        for line in status.stdout.splitlines()
+        if len(line) >= 4 and line[3:]
+    }
+    changed_paths.difference_update(MAIN_EXCLUDED_PATHS)
+    return revision, bool(changed_paths)
 
 
 def check_latest_main(

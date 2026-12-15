@@ -210,7 +210,7 @@ if ($commandName -in @('help', '--help', '-h')) {
     Write-Host '  quantvex setup      Prepare or repair the project environment.'
     Write-Host '  quantvex start      Start QuantVex.'
     Write-Host '  quantvex doctor     Diagnose Setup readiness and issues.'
-    Write-Host '  quantvex update     Choose Release or Main and check for updates.'
+    Write-Host '  quantvex update     Choose Main, Alpha, Beta, or Stable and check for updates.'
     exit 0
 }
 

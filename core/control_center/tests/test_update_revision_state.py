@@ -46,6 +46,23 @@ class RevisionStateTests(unittest.TestCase):
             digest = hashlib.sha256(b"clean").hexdigest()
             self.assertEqual(local_changes(root, {"files": {"core/app.py": digest}}), set())
 
+
+    def test_ignores_product_version_edits_for_main_with_or_without_baseline(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            subprocess.run(["git", "init", str(root)], capture_output=True, check=True)
+            version = root / "core/control_center/app/version.json"
+            version.parent.mkdir(parents=True)
+            version.write_text('{"product":"QuantVex","version":"0.0.3-alpha1"}', encoding="utf-8")
+            other = root / "core/control_center/app.py"
+            other.write_text("local source edit", encoding="utf-8")
+            version_name = "core/control_center/app/version.json"
+            self.assertEqual(local_changes(root, None), {"core/control_center/app.py"})
+            self.assertEqual(
+                local_changes(root, {"files": {version_name: "0" * 64}}),
+                {"core/control_center/app.py"},
+            )
+
     def test_large_file_hashing_does_not_use_read_bytes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

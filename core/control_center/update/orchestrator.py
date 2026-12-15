@@ -82,7 +82,13 @@ def run_main_update(
     from .revision_state import load_revision_state, write_revision_state
 
     previous = load_revision_state(project_root)
-    installed_hashes = dict(downloaded.file_hashes)
+    from .revision_state import MAIN_EXCLUDED_PATHS
+
+    installed_hashes = {
+        relative: digest
+        for relative, digest in downloaded.file_hashes.items()
+        if relative not in MAIN_EXCLUDED_PATHS
+    }
     if previous is not None:
         for relative in installed.preserved_local_files:
             if relative in previous["files"]:

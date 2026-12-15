@@ -94,6 +94,29 @@ def _read_json(path: Path, label: str) -> dict:
     return value
 
 
+def _validate_installed_release_metadata(root: Path) -> None:
+    """Ensure the locally owned product version remains valid before Main changes files."""
+    metadata = _read_json(root / "core/control_center/app/version.json", "installed version metadata")
+    version = metadata.get("version")
+    from .release_checker import ReleaseCheckError, _parse_semver
+
+    try:
+        if isinstance(version, str):
+            _parse_semver(version)
+        else:
+            raise ReleaseCheckError("Missing product version.")
+    except ReleaseCheckError as exc:
+        raise UpdateInstallError("The installed product version metadata is invalid; Main update was not applied.") from exc
+    if (
+        metadata.get("schema_version") != 1
+        or metadata.get("product") != "QuantVex"
+        or not isinstance(version, str)
+        or metadata.get("release_stage") not in {"alpha", "beta", "stable"}
+        or metadata.get("channel") != metadata.get("release_stage")
+    ):
+        raise UpdateInstallError("The installed product version metadata is invalid; Main update was not applied.")
+
+
 def _validate_pins(source: Path, root: Path) -> tuple[str, str, Path]:
     """Validate incoming pins; Setup reconciles them after source installation."""
     manifest_path = source / "essentials/runtime/manifests/bootstrap_manifest.json"
@@ -150,7 +173,8 @@ def install_main_update(
         raise UpdateInstallError("The staged Main source changed after download verification; refusing installation.")
 
     python_version, uv_version, _ = _validate_pins(source, root)
-    from .revision_state import RevisionStateError, load_revision_state, local_changes
+    _validate_installed_release_metadata(root)
+    from .revision_state import MAIN_EXCLUDED_PATHS, RevisionStateError, load_revision_state, local_changes
 
     if preserve_local_changes:
         try:
@@ -164,12 +188,11 @@ def install_main_update(
     critical_paths = {
         "essentials/runtime/manifests/bootstrap_manifest.json",
         "essentials/runtime/manifests/application-requirements.lock",
-        "core/control_center/app/version.json",
     }
     critical_changes = sorted(changed & critical_paths)
     if critical_changes:
         raise UpdateInstallError(
-            "A locally modified update manifest, dependency lockfile, or version file must be reviewed before updating: "
+            "A locally modified update manifest or dependency lockfile must be reviewed before updating: "
             + ", ".join(critical_changes)
             + ". No project files were changed."
         )
@@ -178,6 +201,9 @@ def install_main_update(
     preserved: list[str] = []
     install_plan: list[tuple[Path, Path, str]] = []
     for candidate, relative in staged_files:
+        if relative in MAIN_EXCLUDED_PATHS:
+            preserved.append(relative)
+            continue
         if _is_protected(relative):
             continue
         destination = root / Path(*relative.split("/"))

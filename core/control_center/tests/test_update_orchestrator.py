@@ -25,8 +25,11 @@ class MainUpdateOrchestrationTests(unittest.TestCase):
                 archive_path=root / "essentials/runtime/temp/update/main/stage/source.zip",
                 sha256="d" * 64,
                 size=128,
-                file_count=1,
-                file_hashes={"core/app.py": "c" * 64},
+                file_count=2,
+                file_hashes={
+                    "core/app.py": "c" * 64,
+                    "core/control_center/app/version.json": "e" * 64,
+                },
             )
             installed = InstallResult(
                 commit="b" * 40,
