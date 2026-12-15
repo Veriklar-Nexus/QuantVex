@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "product": "QuantVex",
-  "version": "0.0.4-alpha1",
+  "version": "0.0.3-alpha1",
   "release_stage": "alpha",
   "channel": "alpha"
 }
